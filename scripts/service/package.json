@@ -1,0 +1,1 @@
+{"name":"onedesk-crm-service","private":true,"description":"Runs OneDesk CRM as a Windows service (node-windows)","dependencies":{"node-windows":"1.0.0-beta.8"}}

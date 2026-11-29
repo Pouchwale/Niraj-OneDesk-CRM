@@ -23,3 +23,7 @@ dist-server
 .crm-data/
 .env
 .staging-*/
+
+# Windows service (scripts/service): winsw files and logs, made on this PC by install.cjs
+scripts/service/daemon/
+scripts/service/install-log.txt
