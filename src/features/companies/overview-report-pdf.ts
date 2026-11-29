@@ -10,9 +10,10 @@ import type { OverviewReport } from './overview-report'
 
 type RGB = [number, number, number]
 // Brand: the logo's maroon and blush.
-const BRAND: RGB = [127, 61, 63]
-const BLUSH: RGB = [251, 241, 245]
-const BLUSH_LINE: RGB = [238, 216, 225]
+const BRAND: RGB = [208, 32, 46]
+const WHITE: RGB = [255, 255, 255]
+const BLUSH: RGB = [253, 236, 238]
+const BLUSH_LINE: RGB = [244, 196, 201]
 const INK: RGB = [33, 33, 38]
 const MUTED: RGB = [110, 110, 120]
 const RULE: RGB = [226, 226, 232]
@@ -60,7 +61,7 @@ export async function renderOverviewPdf(report: OverviewReport, generatedBy: str
   const sectionLabel = (text: string, y: number) => {
     doc.setFont('helvetica', 'bold')
     doc.setFontSize(8.5)
-    doc.setTextColor(...BRAND)
+    doc.setTextColor(...INK)
     doc.text(text.toUpperCase(), M, y, { charSpace: 0.35 })
     doc.setDrawColor(...RULE)
     doc.setLineWidth(0.2)
@@ -79,7 +80,7 @@ export async function renderOverviewPdf(report: OverviewReport, generatedBy: str
   const tx = logo ? M + 20 : M
   doc.setFont('helvetica', 'bold')
   doc.setFontSize(7.5)
-  doc.setTextColor(...BRAND)
+  doc.setTextColor(...INK)
   doc.text('ONEDESK CRM  ·  COLLECTIONS', tx, top + 3.5, { charSpace: 0.4 })
   doc.setFontSize(21)
   doc.setTextColor(...INK)
@@ -91,7 +92,7 @@ export async function renderOverviewPdf(report: OverviewReport, generatedBy: str
 
   doc.setFont('helvetica', 'bold')
   doc.setFontSize(7.5)
-  doc.setTextColor(...BRAND)
+  doc.setTextColor(...INK)
   doc.text('REPORT PERIOD', W - M, top + 3.5, { align: 'right', charSpace: 0.4 })
   doc.setFontSize(12)
   doc.setTextColor(...INK)
@@ -139,8 +140,8 @@ export async function renderOverviewPdf(report: OverviewReport, generatedBy: str
   report.kpis.forEach((k, i) => {
     const x = M + (i % cols) * (boxW + gap)
     const t = y + Math.floor(i / cols) * (boxH + gap)
-    doc.setFillColor(...BLUSH)
-    doc.setDrawColor(...BLUSH_LINE)
+    doc.setFillColor(...WHITE)
+    doc.setDrawColor(...BRAND)
     doc.setLineWidth(0.2)
     doc.roundedRect(x, t, boxW, boxH, 1.5, 1.5, 'FD')
     doc.setFont('helvetica', 'normal')
@@ -149,7 +150,7 @@ export async function renderOverviewPdf(report: OverviewReport, generatedBy: str
     doc.text(k.label.toUpperCase(), x + 3.5, t + 5.5, { charSpace: 0.2 })
     doc.setFont('helvetica', 'bold')
     doc.setFontSize(12)
-    doc.setTextColor(...BRAND)
+    doc.setTextColor(...INK)
     doc.text(doc.splitTextToSize(k.value, boxW - 7)[0], x + 3.5, t + 12)
   })
   y += Math.ceil(report.kpis.length / cols) * (boxH + gap) + 5
@@ -214,7 +215,7 @@ export async function renderOverviewPdf(report: OverviewReport, generatedBy: str
       margin: { left: M, right: M, top: 18, bottom: 16 },
       theme: 'grid',
       styles: { font: 'helvetica', fontSize: 7.5, cellPadding: 1.8, textColor: INK, lineColor: RULE, lineWidth: 0.15, overflow: 'linebreak', valign: 'top' },
-      headStyles: { fillColor: BLUSH, textColor: BRAND, fontStyle: 'bold', fontSize: 7.5, lineColor: BLUSH_LINE },
+      headStyles: { fillColor: BRAND, textColor: WHITE, fontStyle: 'bold', fontSize: 7.5, lineColor: BLUSH_LINE },
       alternateRowStyles: { fillColor: [252, 252, 253] },
       columnStyles: styles,
       showHead: 'everyPage',

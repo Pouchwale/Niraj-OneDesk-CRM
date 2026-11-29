@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import { byRelationManager, liveSummary, weeklyTrend, type OtifLiveRow } from '@/lib/otif-live'
-import { orderCells, otifReportFileName, pctColour, pdfDate, pdfPct, renderOtifPdf, reportDetails, type OtifReportInput } from './otif-report-pdf'
+import { customersByBucket, delayByDepartment, orderCells, otifReportFileName, pctColour, pdfDate, pdfPct, renderOtifPdf, reportDetails, type OtifReportInput } from './otif-report-pdf'
 
 const row = (o: Partial<OtifLiveRow> & { poNo: string }): OtifLiveRow => ({
   soNo: null,
@@ -88,7 +88,7 @@ describe('OTIF PDF report', () => {
     expect(pctColour(60)).toEqual([225, 29, 72])
   })
 
-  it('draws the summary page and the orders, page after page with the header repeated', async () => {
+  it('draws a short report: the summary and the counts, no order-by-order list', async () => {
     const rows = Array.from({ length: 120 }, (_, i) =>
       row({
         poNo: String(90000 + i),
@@ -106,10 +106,37 @@ describe('OTIF PDF report', () => {
       })
     )
     const doc = await renderOtifPdf(input(rows), null)
-    // The summary, then 120 orders starting on a page of their own and running over at least two pages.
-    expect(doc.getNumberOfPages()).toBeGreaterThanOrEqual(3)
+    // Since 28 Nov 2026 (the user: "simple and minimal") no order-by-order list: 120 orders stay a short report.
+    expect(doc.getNumberOfPages()).toBeLessThanOrEqual(2)
     // A week with no orders still makes a readable report (the screen's button is off for one, but it must not break).
     const empty = await renderOtifPdf(input([]), null)
-    expect(empty.getNumberOfPages()).toBeGreaterThanOrEqual(2)
+    expect(empty.getNumberOfPages()).toBeGreaterThanOrEqual(1)
+  })
+
+  it('splits each delay band by department, orders and customers', () => {
+    const rows = [
+      row({ poNo: '1', poClosedDate: '2026-11-03', delayDays: -1, customerName: 'Acme', department: 'FG - Label' }),
+      row({ poNo: '2', poClosedDate: '2026-11-03', delayDays: -3, customerName: 'Acme', department: 'FG - Label' }),
+      row({ poNo: '3', poClosedDate: '2026-11-03', delayDays: 2, customerName: 'Beta', department: 'FG - Sleeves' }),
+      row({ poNo: '4', poClosedDate: '2026-11-03', delayDays: 2, customerName: 'Acme', department: 'FG - Laminates' }),
+    ]
+    const split = delayByDepartment(rows, ['On-Time / Early', '1-3 Days Late', '4-7 Days Late'])
+    expect(split.departments).toEqual(['FG - Label', 'FG - Laminates', 'FG - Sleeves'])
+    expect(split.bands.map((b) => [b.bucket, b.byDepartment.map((d) => `${d.orders}/${d.customers}`), `${b.all.orders}/${b.all.customers}`])).toEqual([
+      ['On-Time / Early', ['2/1', '0/0', '0/0'], '2/1'],
+      ['1-3 Days Late', ['0/0', '1/1', '1/1'], '2/2'],
+    ])
+    expect(split.total.all).toEqual({ orders: 4, customers: 2 })
+  })
+
+  it('counts the different customers in each delay band, and in all of them', () => {
+    const rows = [
+      row({ poNo: '1', poClosedDate: '2026-11-03', delayDays: -2, customerName: 'Acme' }),
+      row({ poNo: '2', poClosedDate: '2026-11-03', delayDays: 0, customerName: 'ACME ' }),
+      row({ poNo: '3', poClosedDate: '2026-11-03', delayDays: 2, customerName: 'Acme' }),
+      row({ poNo: '4', poClosedDate: '2026-11-03', delayDays: 3, customerName: 'Beta' }),
+      row({ poNo: '5', poClosedDate: '2026-11-03', delayDays: 12, customerName: 'Gamma' }),
+    ]
+    expect(customersByBucket(rows)).toEqual({ byBucket: { 'On-Time / Early': 1, '1-3 Days Late': 2, '10+ Days Late': 1 }, total: 3 })
   })
 })

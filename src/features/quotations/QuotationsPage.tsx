@@ -23,7 +23,7 @@ import { getAssignableOwners, getCoordinatorDisplayName, useAuth } from '@/featu
 import { demoCompanyStore, subscribeToDemoStore } from '@/lib/demo-companies'
 import { PERFORMANCE, QUOTATION_STATUS_LABEL, followupCount } from '@/lib/quotations'
 import type { Quotation, QuotationStatus } from '@/lib/types'
-import { cardScope, conversionsByPerson, conversionsOf, matchesQuotationFilter, monthlyPerformance, performanceByPerson, performanceOf, quotationDay, quotationScore } from '@/lib/quotation-stats'
+import { cardScope, matchesQuotationFilter, monthlyPerformance, performanceByPerson, performanceOf, quotationDay, quotationScore } from '@/lib/quotation-stats'
 import { cn, formatCurrency, formatDate, todayISO } from '@/lib/utils'
 import { QuotationDialog } from './QuotationDialog'
 import { DEFAULT_FILTERS, QuotationFilters, describeFilter, toQuotationFilter, type FilterState } from './QuotationFilters'
@@ -198,10 +198,6 @@ function QuotationList() {
         filters: [...describeFilter({ ...filter, from: null, to: null }, null), ...(search.trim() ? [`Search: ${search.trim()}`] : [])],
         generatedBy: user?.full_name ?? 'OneDesk',
         today,
-        conversions: {
-          team: conversionsOf(inScope, cards),
-          people: showPeople ? conversionsByPerson(inScope, quotingPeople, cards).map((r) => ({ name: personLabel(r.personId), summary: r.summary })) : [],
-        },
         performance: {
           team,
           people: showPeople ? performanceByPerson(inScope, cards).map((r) => ({ name: personLabel(r.personId), performance: r.performance })) : [],

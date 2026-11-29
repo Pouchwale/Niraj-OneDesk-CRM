@@ -11,9 +11,10 @@ import { formatCurrency } from '@/lib/utils'
 import { loadLogo } from '@/features/companies/overview-report-pdf'
 
 type RGB = [number, number, number]
-const BRAND: RGB = [127, 61, 63]
-const BLUSH: RGB = [251, 241, 245]
-const BLUSH_LINE: RGB = [238, 216, 225]
+const BRAND: RGB = [208, 32, 46]
+const WHITE: RGB = [255, 255, 255]
+const BLUSH: RGB = [253, 236, 238]
+const BLUSH_LINE: RGB = [244, 196, 201]
 const INK: RGB = [33, 33, 38]
 const MUTED: RGB = [110, 110, 120]
 const RULE: RGB = [226, 226, 232]
@@ -72,7 +73,7 @@ export async function downloadConversionsPdf(input: ConversionsPdfInput): Promis
 }
 
 /* The house look, shared with the Performance report (28 Nov 2026). */
-export const PDF_COLOURS = { BRAND, BLUSH, BLUSH_LINE, INK, MUTED, RULE }
+export const PDF_COLOURS = { BRAND, WHITE, BLUSH, BLUSH_LINE, INK, MUTED, RULE }
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Doc = any
 
@@ -92,7 +93,7 @@ export function drawLetterhead(doc: Doc, o: { title: string; who: string; period
   const tx = o.logo ? M + 20 : M
   doc.setFont('helvetica', 'bold')
   doc.setFontSize(7.5)
-  doc.setTextColor(...BRAND)
+  doc.setTextColor(...INK)
   doc.text('ONEDESK CRM  ·  QUOTATIONS', tx, top + 3.5, { charSpace: 0.4 })
   doc.setFontSize(20)
   doc.setTextColor(...INK)
@@ -103,7 +104,7 @@ export function drawLetterhead(doc: Doc, o: { title: string; who: string; period
   doc.text(pdfText(o.who), tx, top + 16.5)
   doc.setFont('helvetica', 'bold')
   doc.setFontSize(7.5)
-  doc.setTextColor(...BRAND)
+  doc.setTextColor(...INK)
   const periodLabel = 'REPORT PERIOD'
   doc.text(periodLabel, W - M - doc.getTextWidth(periodLabel) - 0.4 * (periodLabel.length - 1), top + 3.5, { charSpace: 0.4 })
   doc.setFontSize(12)
@@ -174,7 +175,7 @@ export async function renderConversionsPdf(input: ConversionsPdfInput, logo?: st
   const tx = logo ? M + 20 : M
   doc.setFont('helvetica', 'bold')
   doc.setFontSize(7.5)
-  doc.setTextColor(...BRAND)
+  doc.setTextColor(...INK)
   doc.text('ONEDESK CRM  ·  QUOTATIONS', tx, top + 3.5, { charSpace: 0.4 })
   doc.setFontSize(20)
   doc.setTextColor(...INK)
@@ -186,7 +187,7 @@ export async function renderConversionsPdf(input: ConversionsPdfInput, logo?: st
 
   doc.setFont('helvetica', 'bold')
   doc.setFontSize(7.5)
-  doc.setTextColor(...BRAND)
+  doc.setTextColor(...INK)
   // Spaced letters are placed from the left: right-aligning them would run past the margin.
   const periodLabel = 'REPORT PERIOD'
   doc.text(periodLabel, W - M - doc.getTextWidth(periodLabel) - 0.4 * (periodLabel.length - 1), top + 3.5, { charSpace: 0.4 })
@@ -218,8 +219,8 @@ export async function renderConversionsPdf(input: ConversionsPdfInput, logo?: st
   const tileH = 34
   conversionTiles(input.team).forEach((tile, i) => {
     const x = M + i * (tileW + gap)
-    doc.setFillColor(...BLUSH)
-    doc.setDrawColor(...BLUSH_LINE)
+    doc.setFillColor(...WHITE)
+    doc.setDrawColor(...BRAND)
     doc.setLineWidth(0.2)
     doc.roundedRect(x, y, tileW, tileH, 1.5, 1.5, 'FD')
     doc.setFont('helvetica', 'normal')
@@ -228,7 +229,7 @@ export async function renderConversionsPdf(input: ConversionsPdfInput, logo?: st
     doc.text(tile.label.toUpperCase(), x + 4, y + 5.5, { charSpace: 0.2 })
     doc.setFont('helvetica', 'bold')
     doc.setFontSize(16)
-    doc.setTextColor(...BRAND)
+    doc.setTextColor(...INK)
     doc.text(tile.total, x + 4, y + 13)
     if (tile.hint) {
       doc.setFont('helvetica', 'normal')
@@ -274,7 +275,7 @@ export async function renderConversionsPdf(input: ConversionsPdfInput, logo?: st
       theme: 'grid',
       rowPageBreak: 'avoid',
       styles: { font: 'helvetica', fontSize: 8.5, cellPadding: 1.9, textColor: INK, lineColor: RULE, lineWidth: 0.15, halign: 'right', valign: 'middle' },
-      headStyles: { fillColor: BLUSH, textColor: BRAND, fontStyle: 'bold', fontSize: 8, lineColor: BLUSH_LINE },
+      headStyles: { fillColor: BRAND, textColor: WHITE, fontStyle: 'bold', fontSize: 8, lineColor: BLUSH_LINE },
       footStyles: { fillColor: BLUSH, textColor: INK, fontStyle: 'bold', lineColor: BLUSH_LINE },
       alternateRowStyles: { fillColor: [252, 252, 253] },
       columnStyles: { 0: { halign: 'left', fontStyle: 'bold', cellWidth: 48 }, 5: { cellWidth: 34 }, 8: { fontStyle: 'bold' } },

@@ -4,8 +4,8 @@
  * in place of one Saturday-to-Friday week). A4 landscape in the house
  * letterhead style of the Overview report (companies/overview-report-pdf.ts):
  * logo and title, the dates and what places an order in them, the filters and the source file, the four figures, then delay buckets,
- * departments, Relation Managers and the last 8 weeks, and finally every
- * order with the team's fields. Tables repeat their header across pages;
+ * (with how many customers in each), departments, Relation Managers and the last 8 weeks. Since 28 Nov
+ * 2026 it is kept short: no order-by-order list (the user: "simple and minimal"). Tables repeat their header across pages;
  * every page carries a footer with its number.
  *
  * The figures are the ones on screen, handed over as they are: nothing is
@@ -16,7 +16,7 @@ import type { RowInput } from 'jspdf-autotable'
 
 import { loadLogo } from '@/features/companies/overview-report-pdf'
 import type { OtifSummary } from '@/lib/demo-data'
-import { OTIF_LIVE_COLUMNS, type ManagerLine, type OtifLiveRow } from '@/lib/otif-live'
+import { delayBucketOf, type ManagerLine, type OtifLiveRow } from '@/lib/otif-live'
 import { truncatePercent } from '@/lib/utils'
 
 export interface OtifReportInput {
@@ -40,9 +40,10 @@ export interface OtifReportInput {
 
 type RGB = [number, number, number]
 // The Overview report's palette: the logo's maroon and blush.
-const BRAND: RGB = [127, 61, 63]
-const BLUSH: RGB = [251, 241, 245]
-const BLUSH_LINE: RGB = [238, 216, 225]
+const BRAND: RGB = [208, 32, 46]
+const WHITE: RGB = [255, 255, 255]
+const BLUSH: RGB = [253, 236, 238]
+const BLUSH_LINE: RGB = [244, 196, 201]
 const INK: RGB = [33, 33, 38]
 const MUTED: RGB = [110, 110, 120]
 const RULE: RGB = [226, 226, 232]
@@ -73,6 +74,34 @@ export const pdfPct = (v: number | null) => (v === null ? '-' : truncatePercent(
 export const pctColour = (v: number | null): RGB => (v === null ? MUTED : v > 85 ? GOOD : v > 70 ? WARN : BAD)
 
 /** One order as the report's table row, in the team's column order. */
+/** How many different customers have orders in each delay band, and in all of them (28 Nov 2026). */
+export function customersByBucket(rows: readonly OtifLiveRow[]): { byBucket: Record<string, number>; total: number } {
+  const sets = new Map<string, Set<string>>()
+  const all = new Set<string>()
+  for (const r of rows) {
+    const name = (r.customerName ?? '').trim().toLowerCase()
+    if (!name) continue
+    const bucket = delayBucketOf(r)
+    if (!sets.has(bucket)) sets.set(bucket, new Set())
+    sets.get(bucket)!.add(name)
+    all.add(name)
+  }
+  return { byBucket: Object.fromEntries([...sets].map(([b, s]) => [b, s.size])), total: all.size }
+}
+
+/**
+ * Each delay band split by department (28 Nov 2026, the user: "with … pouch, sleeve and laminate"):
+ * orders and different customers for every department the orders hold, and for all of them.
+ */
+export function delayByDepartment(rows: readonly OtifLiveRow[], bandOrder: readonly string[]) {
+  const departments = [...new Set(rows.map((r) => r.department ?? 'No department'))].sort()
+  const count = (list: readonly OtifLiveRow[]) => ({ orders: list.length, customers: new Set(list.map((r) => (r.customerName ?? '').trim().toLowerCase()).filter(Boolean)).size })
+  const line = (list: readonly OtifLiveRow[]) => ({ byDepartment: departments.map((d) => count(list.filter((r) => (r.department ?? 'No department') === d))), all: count(list) })
+  const present = new Set(rows.map(delayBucketOf))
+  const bands = [...bandOrder.filter((b) => present.has(b)), ...[...present].filter((b) => !bandOrder.includes(b))]
+  return { departments, bands: bands.map((bucket) => ({ bucket, ...line(rows.filter((r) => delayBucketOf(r) === bucket)) })), total: line(rows) }
+}
+
 export function orderCells(r: OtifLiveRow): string[] {
   return [
     r.poNo,
@@ -136,7 +165,7 @@ export async function renderOtifPdf(input: OtifReportInput, logo?: string | null
   const sectionLabel = (text: string, x: number, y: number, width = W - 2 * M) => {
     doc.setFont('helvetica', 'bold')
     doc.setFontSize(8.5)
-    doc.setTextColor(...BRAND)
+    doc.setTextColor(...INK)
     doc.text(text.toUpperCase(), x, y, { charSpace: 0.35 })
     doc.setDrawColor(...RULE)
     doc.setLineWidth(0.2)
@@ -145,7 +174,7 @@ export async function renderOtifPdf(input: OtifReportInput, logo?: string | null
   const tableStyle = {
     theme: 'grid' as const,
     styles: { font: 'helvetica', fontSize: 7.8, cellPadding: 1.9, textColor: INK, lineColor: RULE, lineWidth: 0.15, overflow: 'linebreak' as const, valign: 'middle' as const },
-    headStyles: { fillColor: BLUSH, textColor: BRAND, fontStyle: 'bold' as const, fontSize: 7.6, lineColor: BLUSH_LINE },
+    headStyles: { fillColor: BRAND, textColor: WHITE, fontStyle: 'bold' as const, fontSize: 7.6, lineColor: BLUSH_LINE },
     alternateRowStyles: { fillColor: [252, 252, 253] as RGB },
   }
   /** A bar in a table cell, `share` of its width (0-100), in `colour`. */
@@ -174,7 +203,7 @@ export async function renderOtifPdf(input: OtifReportInput, logo?: string | null
   const tx = logo ? M + 20 : M
   doc.setFont('helvetica', 'bold')
   doc.setFontSize(7.5)
-  doc.setTextColor(...BRAND)
+  doc.setTextColor(...INK)
   doc.text('ONEDESK CRM  ·  OTIF ANALYTICS', tx, top + 3.5, { charSpace: 0.4 })
   doc.setFontSize(21)
   doc.setTextColor(...INK)
@@ -186,7 +215,7 @@ export async function renderOtifPdf(input: OtifReportInput, logo?: string | null
 
   doc.setFont('helvetica', 'bold')
   doc.setFontSize(7.5)
-  doc.setTextColor(...BRAND)
+  doc.setTextColor(...INK)
   doc.text('REPORT DATES', W - M, top + 3.5, { align: 'right', charSpace: 0.4 })
   doc.setFontSize(12)
   doc.setTextColor(...INK)
@@ -227,15 +256,15 @@ export async function renderOtifPdf(input: OtifReportInput, logo?: string | null
   y += 5
   const tiles: { label: string; value: string; colour: RGB }[] = [
     { label: 'OTIF score', value: pdfPct(s.totalPOs ? s.otifPercentage : null), colour: pctColour(s.totalPOs ? s.otifPercentage : null) },
-    { label: 'Total POs', value: s.totalPOs.toLocaleString('en-IN'), colour: BRAND },
+    { label: 'Total POs', value: s.totalPOs.toLocaleString('en-IN'), colour: INK },
     { label: 'On time and in full (OTIF YES)', value: s.onTimeCount.toLocaleString('en-IN'), colour: GOOD },
     { label: 'Not OTIF (OTIF NO)', value: s.lateCount.toLocaleString('en-IN'), colour: BAD },
   ]
   const boxW = (W - 2 * M - 3 * 4) / 4
   tiles.forEach((t, i) => {
     const x = M + i * (boxW + 4)
-    doc.setFillColor(...BLUSH)
-    doc.setDrawColor(...BLUSH_LINE)
+    doc.setFillColor(...WHITE)
+    doc.setDrawColor(...BRAND)
     doc.setLineWidth(0.2)
     doc.roundedRect(x, y, boxW, 17, 1.5, 1.5, 'FD')
     doc.setFont('helvetica', 'normal')
@@ -302,16 +331,20 @@ export async function renderOtifPdf(input: OtifReportInput, logo?: string | null
     return Math.max(...ends) + 9
   }
 
-  /* ----- delay buckets and departments ----- */
+  /* ----- delay buckets (with how many customers, 28 Nov 2026) and departments ----- */
   const departments = Object.entries(s.byCategory).sort((a, b) => b[1].total - a[1].total || a[0].localeCompare(b[0]))
+  const customers = customersByBucket(input.rows)
   y = pair(
     {
       title: 'Delay buckets',
-      head: ['Delay', 'Orders', 'Share', ''],
-      body: input.buckets.map((b) => [b.bucket, b.count.toLocaleString('en-IN'), pdfPct(s.totalPOs ? b.percentage : null), '']),
-      widths: { 3: 40 },
+      head: ['Delay', 'Orders', 'Customers', 'Share', ''],
+      body: [
+        ...input.buckets.map((b) => [b.bucket, b.count.toLocaleString('en-IN'), (customers.byBucket[b.bucket] ?? 0).toLocaleString('en-IN'), pdfPct(s.totalPOs ? b.percentage : null), '']),
+        [{ content: 'All orders', styles: { fontStyle: 'bold' } }, { content: input.rows.length.toLocaleString('en-IN'), styles: { fontStyle: 'bold' } }, { content: customers.total.toLocaleString('en-IN'), styles: { fontStyle: 'bold' } }, '', ''],
+      ],
+      widths: { 4: 32 },
       draw: (col, row, cell) => {
-        if (col === 3) bar(cell, input.buckets[row].percentage, BUCKET_COLOURS[input.buckets[row].bucket] ?? MUTED)
+        if (col === 4 && row < input.buckets.length) bar(cell, input.buckets[row].percentage, BUCKET_COLOURS[input.buckets[row].bucket] ?? MUTED)
       },
     },
     {
@@ -322,6 +355,38 @@ export async function renderOtifPdf(input: OtifReportInput, logo?: string | null
     },
     y
   )
+
+  /* ----- delay by department: orders and customers per band for Label, Laminates and Sleeves (28 Nov 2026) ----- */
+  {
+    const split = delayByDepartment(input.rows, input.buckets.map((b) => b.bucket))
+    const rowsTall = split.bands.length + 1
+    if (y + 4 + 15 + rowsTall * 6.9 > H - 16) {
+      doc.addPage()
+      y = 22
+    }
+    sectionLabel('Delay by department (orders · customers)', M, y)
+    const head1 = [
+      { content: 'Delay', rowSpan: 2, styles: { valign: 'bottom' as const } },
+      ...split.departments.map((d) => ({ content: d, colSpan: 2, styles: { halign: 'center' as const } })),
+      { content: 'All departments', colSpan: 2, styles: { halign: 'center' as const } },
+    ]
+    const head2 = [...split.departments, 'all'].flatMap(() => ['Orders', 'Customers']).map((content) => ({ content, styles: { halign: 'right' as const } }))
+    const cells = (line: { orders: number; customers: number }) => [line.orders.toLocaleString('en-IN'), line.customers.toLocaleString('en-IN')]
+    autoTable(doc, {
+      ...tableStyle,
+      startY: y + 4,
+      head: [head1, head2],
+      body: split.bands.map((b) => [b.bucket, ...b.byDepartment.flatMap(cells), ...cells(b.all)]),
+      foot: [['All orders', ...split.total.byDepartment.flatMap(cells), ...cells(split.total.all)]],
+      footStyles: { fillColor: BLUSH, textColor: INK, fontStyle: 'bold', lineColor: BLUSH_LINE, halign: 'right' },
+      margin: { left: M, right: M, top: 22, bottom: 16 },
+      columnStyles: Object.fromEntries(Array.from({ length: split.departments.length * 2 + 2 }, (_, i) => [i + 1, { halign: 'right' as const }])),
+      didParseCell: (data) => {
+        if (data.section === 'foot' && data.column.index === 0) data.cell.styles.halign = 'left'
+      },
+    })
+    y = lastY() + 9
+  }
 
   /* ----- Relation Managers and the last 8 weeks ----- */
   y = pair(
@@ -347,47 +412,12 @@ export async function renderOtifPdf(input: OtifReportInput, logo?: string | null
     y
   )
 
-  /* ----- every order: right below the summary when there is room for a good part of a page, else on a page of its own ----- */
-  if (y > H - 16 - 55) {
-    doc.addPage()
-    y = 22
-  }
-  sectionLabel(`Orders in these dates (${input.rows.length.toLocaleString('en-IN')})`, M, y)
+  /* The order-by-order list was taken out (28 Nov 2026, the user: "simple and minimal"): the report ends
+     with the counts above; the orders themselves stay on the OTIF page. */
   doc.setFont('helvetica', 'normal')
-  doc.setFontSize(7.8)
+  doc.setFontSize(7.6)
   doc.setTextColor(...MUTED)
-  doc.text(`Placed in these dates by ${input.basisLabel}. Delay Day: negative is early. PO Closed Date "Open": the order is not closed yet.`, M, y + 5.5)
-  const widths = [16, 15, 21, 21, 23, 14, 16, 0, 19, 15, 27, 25]
-  const orderStyles: Record<number, { cellWidth?: number; halign?: 'right' | 'center' }> = {}
-  widths.forEach((w, i) => {
-    if (w) orderStyles[i] = { cellWidth: w }
-  })
-  for (const i of [5, 6, 8]) orderStyles[i] = { ...orderStyles[i], halign: 'right' }
-  orderStyles[9] = { ...orderStyles[9], halign: 'center' }
-  autoTable(doc, {
-    ...tableStyle,
-    styles: { ...tableStyle.styles, fontSize: 7.3, cellPadding: 1.6, valign: 'top' },
-    headStyles: { ...tableStyle.headStyles, fontSize: 7.2 },
-    startY: y + 9,
-    head: [OTIF_LIVE_COLUMNS.map((c) => c.label)],
-    body: input.rows.length ? input.rows.map(orderCells) : [[{ content: 'No orders in these dates.', colSpan: 12, styles: { textColor: MUTED, fontStyle: 'italic' } }]],
-    margin: { left: M, right: M, top: 22, bottom: 16 },
-    columnStyles: orderStyles,
-    showHead: 'everyPage',
-    didParseCell: (data) => {
-      if (data.section !== 'body' || !input.rows.length) return
-      const r = input.rows[data.row.index]
-      if (data.column.index === 9 && r.otifScore) {
-        data.cell.styles.textColor = r.otifScore === 'YES' ? GOOD : BAD
-        data.cell.styles.fontStyle = 'bold'
-      }
-      if (data.column.index === 5 && r.delayDays !== null) {
-        data.cell.styles.textColor = r.delayDays <= 0 ? GOOD : r.delayDays <= 7 ? WARN : BAD
-        data.cell.styles.fontStyle = 'bold'
-      }
-      if (data.column.index === 4 && !r.poClosedDate) data.cell.styles.textColor = WARN
-    },
-  })
+  doc.text('Customers: different customer names with an order in that delay band (a customer with orders in two bands counts in both). Each order is listed on the OTIF page.', M, Math.min(y, H - 18))
 
   /* ----- running header (pages 2+) and footer (every page) ----- */
   const pages = doc.getNumberOfPages()
