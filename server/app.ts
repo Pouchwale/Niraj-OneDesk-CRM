@@ -31,6 +31,7 @@ import { scoreHistoryRoutes } from './modules/score-history/routes'
 import { createOtifReportsStore } from './modules/otif-reports/store'
 import { otifReportRoutes } from './modules/otif-reports/routes'
 import { presalesRoutes } from './modules/presales/routes'
+import { createPoRfdStore, startRfdReads } from './modules/open-jobs/rfd-store'
 import { createOtifCustomerSource } from './modules/service-otif/source'
 import { serviceOtifRoutes } from './modules/service-otif/routes'
 import { createServicePoFile, servicePoRoutes } from './modules/service-po/lookup'
@@ -147,7 +148,10 @@ export function createApiRouter(config: ServerConfig, logger: Logger, deps: ApiD
   // after it ends (the first run fills in the past). Everyone signed in reads
   // it; a coordinator gets only their own lines.
   // The Service score's Total Customers from November 2026: each coordinator's customers in the OTIF file.
+  // Each PO's RFD date from the inventory app, kept for the Service score after the PO closes (30 Nov 2026).
+  const poRfd = createPoRfdStore(config.snapshotDir)
   const otifCustomers = createOtifCustomerSource({
+    rfd: poRfd,
     excel,
     config: config.excel.otif,
     coordinators: () => accounts.roster().filter((u) => u.role === 'coordinator').map((u) => ({ id: u.id, name: u.full_name })),
@@ -158,7 +162,7 @@ export function createApiRouter(config: ServerConfig, logger: Logger, deps: ApiD
     () =>
       scoreInputs(data, snapshots, () => accounts.roster(), undefined, () => {
         const otif = otifCustomers.get()
-        return otif.counts && otif.weeks ? { months: otif.counts, weeks: otif.weeks } : null
+        return otif.counts && otif.weeks ? { months: otif.counts, weeks: otif.weeks, pos: otif.pos } : null
       }),
     () => new Date(),
     () =>
@@ -167,6 +171,7 @@ export function createApiRouter(config: ServerConfig, logger: Logger, deps: ApiD
         snapshots.listResults().map((r) => r.id).join(','),
         accounts.roster().map((u) => u.id + u.role + u.full_name).join(','),
         excel.status('otif').modifiedAt ?? '',
+        poRfd.version(),
       ].join('|'),
     // Whose weightage plan each coordinator is on: their own, else their team's (27 Nov 2026).
     () => accounts.roster().filter((u) => u.role === 'coordinator').map((u) => ({ id: u.id, team: u.module ?? null }))
@@ -218,9 +223,16 @@ export function createApiRouter(config: ServerConfig, logger: Logger, deps: ApiD
   const openJobs = createOpenJobsSource({
     config: config.inventoryApi,
     servicePo: servicePoFile,
+    onRead: (jobs, at) => {
+      const changed = poRfd.save(jobs, at)
+      if (changed) logger.info('open jobs: RFD dates saved', { changed })
+    },
     coordinators: () => accounts.roster().filter((u) => u.role === 'coordinator').map((u) => ({ id: u.id, name: u.full_name })),
     logger,
   })
+  if (config.inventoryApi && (deps.weeklyAutoSave ?? config.isProduction)) {
+    startRfdReads(openJobs, (err) => logger.error('open jobs: RFD read failed', { error: err instanceof Error ? err.message : String(err) }))
+  }
   router.use('/open-jobs', requireSession(accounts, sessions), openJobsRoutes(openJobs, () => data.snapshot().moduleAccess))
   // Pre Sales Analysis (14 Nov 2026): the server reads the workbook and sends each coordinator only their customers.
   // The Active Payments file's Coordinator decides the owner (21 Nov 2026), then the CRM account, then the Pre-Sales file.

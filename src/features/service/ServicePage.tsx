@@ -7,6 +7,8 @@
  * Since 16 Nov 2026 Total Customers is not typed, for any month: it is each
  * coordinator's different customers in the OTIF file with a PO closed that
  * month, counted on the server (shared/service-otif.ts).
+ * Since 30 Nov 2026 POs closed from 1 Nov 2026 are scored one by one
+ * (ServicePoScores.tsx), and the period can be a Saturday-to-Friday week.
  * Since 7 Nov 2026 the final score is written in minus scoring, as its gap
  * from 100 (src/lib/minus-score.ts); each record's 10 or 0 is named points,
  * as the formula adds them up.
@@ -14,7 +16,7 @@
 
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import { useSearchParams } from 'react-router-dom'
-import { BellRing, CalendarRange, Clock, Download, Gauge, List, Mail, Plus, Search, Truck, Users } from 'lucide-react'
+import { BellRing, CalendarRange, ChevronLeft, ChevronRight, Clock, Download, Gauge, List, Mail, Plus, Search, Truck, Users } from 'lucide-react'
 import { toast } from 'sonner'
 
 import { GlassCard } from '@/components/shared/GlassCard'
@@ -29,16 +31,19 @@ import { getAssignableOwners, getCoordinatorDisplayName, useAuth } from '@/featu
 import { DATE_PRESETS, presetRange, type DatePreset } from '@/features/quotations/QuotationFilters'
 import { demoCompanyStore, subscribeToDemoStore } from '@/lib/demo-companies'
 import { minusFixed, minusScore } from '@/lib/minus-score'
+import { addDays, periodLabel as weekLabel, weekOf } from '@/lib/score-history'
+import { servicePoOutcomes } from '@/lib/service-po-score'
 import {
   customersFor,
   customersFromOtif,
   DISPATCH_STATUSES,
   inServicePeriod,
   monthsInPeriod,
+  poRuleStart,
   previousMonth,
   serviceDateDiff,
+  servicePeriodScores,
   serviceRowScore,
-  serviceScores,
   serviceTeamScores,
   SERVICE_SCORE_CAP,
 } from '@/lib/service-records'
@@ -46,12 +51,21 @@ import { whenSaved } from '@/lib/shared-data'
 import type { DispatchStatus, ServiceRecord } from '@/lib/types'
 import { cn, formatDate, todayISO } from '@/lib/utils'
 import { ServiceRecordDialog } from './ServiceRecordDialog'
+import { PO_RESULT_LABEL, ServicePoScores } from './ServicePoScores'
 import { CustomerUpdates, useCustomerUpdates } from './CustomerUpdates'
 import { seesCustomerUpdates } from '../../../shared/open-jobs'
 import { getServiceOtif } from './service-otif-api'
 import type { ServiceOtifResponse } from '../../../shared/service-otif'
 
 const COLUMN_COUNT = 10
+
+/** The period choices: the shared ones, with a Saturday-to-Friday week (the company week) after All time. */
+type ServicePreset = DatePreset | 'week'
+const SERVICE_PRESETS: { id: ServicePreset; label: string }[] = [
+  ...DATE_PRESETS.slice(0, 1),
+  { id: 'week', label: 'Week (Sat–Fri)' },
+  ...DATE_PRESETS.slice(1),
+]
 
 const STATUS_STYLE: Record<DispatchStatus, string> = {
   Early: 'bg-emerald-500/10 text-emerald-700 border-emerald-500/30 dark:text-emerald-400',
@@ -121,7 +135,9 @@ export function ServicePage() {
   const all = useSyncExternalStore(subscribeToDemoStore, () => demoCompanyStore.serviceRecords)
   const targets = useSyncExternalStore(subscribeToDemoStore, () => demoCompanyStore.serviceTargets)
   const today = todayISO()
-  const [preset, setPreset] = useState<DatePreset>('this_month')
+  const [preset, setPreset] = useState<ServicePreset>('this_month')
+  const thisWeek = weekOf(today)
+  const [week, setWeek] = useState(thisWeek)
   const [customFrom, setCustomFrom] = useState('')
   const [customTo, setCustomTo] = useState('')
   const [search, setSearch] = useState('')
@@ -154,7 +170,12 @@ export function ServicePage() {
   }, [showScores])
 
   const coordinators = useMemo(() => getAssignableOwners().filter((p) => p.role === 'coordinator'), [])
-  const range = preset === 'custom' ? { from: customFrom || null, to: customTo || null } : presetRange(preset, today)
+  const range =
+    preset === 'custom'
+      ? { from: customFrom || null, to: customTo || null }
+      : preset === 'week'
+        ? { from: week, to: addDays(week, 6) }
+        : presetRange(preset, today)
   const periodLabel =
     range.from || range.to ? `${range.from ? formatDate(range.from) : 'Start'} – ${range.to ? formatDate(range.to) : 'today'}` : 'All dates'
   const nameOf = (r: ServiceRecord) => (r.coordinator_id ? getCoordinatorDisplayName(r.coordinator_id) : r.coordinator_name ?? 'Unassigned')
@@ -178,9 +199,17 @@ export function ServicePage() {
   const progressive = useProgressiveRows(rows, { resetKey: `${range.from}|${range.to}|${person}|${status}|${search}` })
 
   const scores = useMemo(
-    () => serviceScores(all, targets, coordinators.map((c) => c.id), range.from, range.to, otif.data?.counts ?? null),
+    () => servicePeriodScores(all, targets, coordinators.map((c) => c.id), range.from, range.to, otif.data?.counts ?? null, otif.data?.pos ?? null),
     [all, targets, coordinators, range.from, range.to, otif.data]
   )
+  // The days scored PO by PO (from 1 Nov 2026); null when the period ends before them.
+  const poFrom = poRuleStart(range.from, range.to)
+  const outcomes = useMemo(
+    () => (poFrom && otif.data?.pos ? servicePoOutcomes(all, otif.data.pos, poFrom, range.to) : []),
+    [all, otif.data, poFrom, range.to]
+  )
+  // Part of the period is before them, scored with the older points formula.
+  const hasOlderDays = poFrom !== null && all.some((r) => r.date < poFrom && inServicePeriod(r, range.from, range.to))
   // Pouchwale and GP3: their people with Service switched on (Admin Panel).
   const moduleAccess = useSyncExternalStore(subscribeToDemoStore, () => demoCompanyStore.moduleAccess)
   const teamScores = useMemo(
@@ -221,7 +250,36 @@ export function ServicePage() {
           ]),
         ],
       },
-      ...(canManageTeam
+      ...(canManageTeam && poFrom
+        ? [
+            {
+              name: 'Scores',
+              rows: [
+                ['Coordinator Name', 'POs Closed', 'Early', 'On Time', 'Delay', 'Emailed in Time', 'Too Late', 'Not Emailed', 'Left Out', 'Final Score'],
+                ...scores.map((s) => [
+                  getCoordinatorDisplayName(s.coordinatorId),
+                  ...(s.pos ? [s.pos.closed, s.pos.early, s.pos.onTime, s.pos.delay, s.pos.inTime, s.pos.late, s.pos.noMail, s.pos.leftOut] : ['', '', '', '', '', '', '', '']),
+                  s.finalScore === null ? '' : minusScore(Math.round(s.finalScore * 100) / 100, 2),
+                ]),
+                [],
+                ['Team', 'POs Counted', 'Emailed in Time', 'People scored', 'Final Score (average of its people)'],
+                ...teamScores.map((t) => [
+                  t.team, t.customers, Math.round(t.sumOfScore / 10), `${t.scored} of ${t.memberIds.length}`,
+                  t.finalScore === null ? '' : minusScore(Math.round(t.finalScore * 100) / 100, 2),
+                ]),
+              ],
+            },
+            {
+              name: 'POs',
+              rows: [
+                ['Coordinator Name', 'PO No.', 'Customer Name', 'PO Due Date', 'PO Closed Date', 'Status', 'PO RFD Date', 'First Email', 'Result'],
+                ...outcomes.map((o) => [
+                  getCoordinatorDisplayName(o.coordinatorId), o.poNo, o.customer ?? '', o.due ?? '', o.closed, o.status ?? '', o.rfd ?? '', o.emailedOn ?? '', PO_RESULT_LABEL[o.result],
+                ]),
+              ],
+            },
+          ]
+        : canManageTeam
         ? [{
             name: 'Scores',
             rows: [
@@ -260,12 +318,12 @@ export function ServicePage() {
           <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
             <CalendarRange className="h-3.5 w-3.5" /> Period (by date)
           </p>
-          <Select value={preset} onValueChange={(v) => setPreset(v as DatePreset)}>
+          <Select value={preset} onValueChange={(v) => setPreset(v as ServicePreset)}>
             <SelectTrigger className="h-9 w-[170px]" aria-label="Period">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              {DATE_PRESETS.map((p) => (
+              {SERVICE_PRESETS.map((p) => (
                 <SelectItem key={p.id} value={p.id}>
                   {p.label}
                 </SelectItem>
@@ -273,6 +331,27 @@ export function ServicePage() {
             </SelectContent>
           </Select>
         </div>
+        {preset === 'week' && (
+          <div className="space-y-1">
+            <p className="text-xs text-muted-foreground">Week (Saturday to Friday)</p>
+            <div className="flex items-center gap-1">
+              <Button size="icon" variant="outline" className="h-9 w-9" onClick={() => setWeek(addDays(week, -7))} aria-label="Earlier week">
+                <ChevronLeft className="h-4 w-4" />
+              </Button>
+              <span className="min-w-[150px] text-center text-sm font-medium" data-testid="service-week">
+                {weekLabel('week', week)}
+              </span>
+              <Button size="icon" variant="outline" className="h-9 w-9" disabled={week >= thisWeek} onClick={() => setWeek(addDays(week, 7))} aria-label="Later week">
+                <ChevronRight className="h-4 w-4" />
+              </Button>
+              {week !== thisWeek && (
+                <Button size="sm" variant="ghost" className="h-9" onClick={() => setWeek(thisWeek)}>
+                  This week
+                </Button>
+              )}
+            </div>
+          </div>
+        )}
         {preset === 'custom' && (
           <>
             <div className="space-y-1">
@@ -310,10 +389,10 @@ export function ServicePage() {
 
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-5">
         <KpiCard title="Mails" value={inPeriod.length.toLocaleString('en-IN')} icon={Mail} color="blue" hint={periodLabel} />
-        <KpiCard title="Early" value={count('Early')} icon={Truck} color="emerald" />
-        <KpiCard title="On time" value={count('On Time')} icon={Clock} color="indigo" />
-        <KpiCard title="Delay" value={count('Delay')} icon={Clock} color="rose" />
-        <KpiCard title="No information date" value={noInfo} icon={Gauge} color="amber" hint="These get 0 points" />
+        <KpiCard title="Early" value={count('Early')} icon={Truck} color="emerald" hint="As typed on the emails" />
+        <KpiCard title="On time" value={count('On Time')} icon={Clock} color="indigo" hint="As typed on the emails" />
+        <KpiCard title="Delay" value={count('Delay')} icon={Clock} color="rose" hint="As typed on the emails" />
+        <KpiCard title="No information date" value={noInfo} icon={Gauge} color="amber" hint="These don’t count as emails" />
       </div>
 
       <div role="tablist" aria-label="View" className="inline-flex rounded-lg border border-border/60 bg-muted/40 p-0.5">
@@ -351,7 +430,9 @@ export function ServicePage() {
             <h3 className="text-base font-medium">Service scores</h3>
             <p className="text-xs text-muted-foreground">
               {periodLabel} ·{' '}
-              {editableMonth
+              {poFrom
+                ? `POs the OTIF file shows closed from ${formatDate(poFrom)}${range.to ? ` to ${formatDate(range.to)}` : ''} (Relation Manager), matched to the emails by PO no. Click a name to see its POs`
+                : editableMonth
                 ? `type each coordinator's Total Customers for ${monthLabel(editableMonth)} (last month's number shows greyed)`
                 : otifMonths.length === months.length && months.length > 0
                   ? `Total POs = each coordinator's POs in the OTIF file closed in ${months.length === 1 ? monthLabel(months[0]) : 'each month'} (Relation Manager)${months.length > 1 ? ', added up' : ''}`
@@ -388,9 +469,9 @@ export function ServicePage() {
                 </div>
                 <div className="mt-2 grid grid-cols-4 gap-2 border-t border-border/50 pt-2">
                   {([
-                    ['POs', t.customers.toLocaleString('en-IN')],
+                    [poFrom ? 'POs counted' : 'POs', t.customers.toLocaleString('en-IN')],
                     ['Mails', t.mails.toLocaleString('en-IN')],
-                    ['Points', t.sumOfScore.toLocaleString('en-IN')],
+                    poFrom ? ['In time', Math.round(t.sumOfScore / 10).toLocaleString('en-IN')] : ['Points', t.sumOfScore.toLocaleString('en-IN')],
                     ['People scored', `${t.scored} of ${t.memberIds.length}`],
                   ] as const).map(([label, value]) => (
                     <div key={label} className="min-w-0">
@@ -402,6 +483,28 @@ export function ServicePage() {
               </div>
             ))}
           </div>
+          {poFrom ? (
+            <>
+              <ServicePoScores
+                scores={scores}
+                outcomes={outcomes}
+                finalClass={finalClass}
+                onRecords={(id) => {
+                  setPerson(id)
+                  setView('records')
+                }}
+              />
+              <p className="text-xs text-muted-foreground" data-testid="service-po-rule">
+                Final score = POs emailed in time ÷ POs counted, as the gap from 100 (0 is full marks). Status compares the PO Closed Date with the PO
+                Due Date: before is Early, the same day is On Time, after is Delay. Early and On Time need an email on or before the PO Closed Date.
+                Delay needs an email before the PO RFD Date from the inventory app; with no RFD date saved, the PO is left out. The email can be from
+                an earlier week; the PO’s Closed Date decides its week. A coordinator with no POs to count shows —.
+                {hasOlderDays && ` The final score, and the team’s POs counted and In time, also include the days before ${formatDate(poFrom)}, by the older points formula; the other figures start on ${formatDate(poFrom)}.`}{' '}
+                Team score = the average of the final scores of its people with Service switched on; anyone showing — is left out of that average.
+              </p>
+            </>
+          ) : (
+            <>
           <div className="overflow-x-auto rounded-md border border-border/50">
             <table className="w-full text-sm" data-testid="service-scores">
               <thead className="bg-muted/50 text-xs uppercase text-muted-foreground">
@@ -474,6 +577,8 @@ export function ServicePage() {
             over the months of the period. A coordinator with no POs for the period shows —.
             Team score = the average of the final scores of its people with Service switched on; anyone showing — is left out of that average.
           </p>
+            </>
+          )}
         </GlassCard>
       ) : (
         <GlassCard className="space-y-4 p-4 sm:p-6">

@@ -16,11 +16,16 @@
  * Since 16 Nov 2026 it is no longer typed, for any month: it is the
  * coordinator's different customers in the OTIF file with a PO closed that
  * month (shared/service-otif.ts).
+ *
+ * Since 30 Nov 2026 (the user's rule) POs closed from 1 Nov 2026 are scored one
+ * by one instead: the POs whose customer was emailed in time ÷ the POs counted
+ * (src/lib/service-po-score.ts). The formula above is for the time before.
  */
 
 import { daysBetween, datesByNeighbours, pickDate, sheetDateCandidates } from './sheet-dates'
 import type { DispatchStatus, ServiceCustomerTarget, ServiceRecord } from './types'
-import { OTIF_CUSTOMERS_FROM, type OtifCustomerCounts } from '../../shared/service-otif'
+import { OTIF_CUSTOMERS_FROM, SERVICE_PO_RULE_FIRST_WEEK, SERVICE_PO_RULE_FROM, type OtifCustomerCounts, type ServicePo } from '../../shared/service-otif'
+import { emptyServicePoTally, servicePoOutcomes, tallyServicePos, type ServicePoTally } from './service-po-score'
 import { resolveResponsible, type BillingPerson } from './billing-issues'
 
 export const DISPATCH_STATUSES: DispatchStatus[] = ['Early', 'On Time', 'Delay']
@@ -106,6 +111,69 @@ export interface ServiceScore {
   sumOfScore: number
   /** 0-100, null without a customer count. */
   finalScore: number | null
+  /** The POs behind a score by PO; left out for a period before it. */
+  pos?: ServicePoTally
+}
+
+/**
+ * The first day of a period scored by PO: its own start when it begins on or
+ * after the first such week, else 1 Nov 2026. Null when the period ends
+ * before the rule.
+ */
+export function poRuleStart(from: string | null, to: string | null): string | null {
+  const start = from && from >= SERVICE_PO_RULE_FIRST_WEEK ? from : SERVICE_PO_RULE_FROM
+  return to && to < start ? null : start
+}
+
+/**
+ * Each coordinator's service score, by PO from 1 Nov 2026 and by the older
+ * formula before. A period reaching back before the rule adds both: its older
+ * part counts as many of its POs as its points cover.
+ * `pos` null: the OTIF file or the RFD dates could not be read, so no score.
+ */
+export function servicePeriodScores(
+  records: readonly ServiceRecord[],
+  targets: readonly ServiceCustomerTarget[],
+  coordinatorIds: readonly string[],
+  from: string | null,
+  to: string | null,
+  otif: OtifCustomerCounts | null | undefined,
+  pos: readonly ServicePo[] | null
+): ServiceScore[] {
+  const start = poRuleStart(from, to)
+  if (!start) return serviceScores(records, targets, coordinatorIds, from, to, otif)
+  const dayBefore = new Date(Date.parse(`${start}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10)
+  const firstRecord = records.reduce<string | null>((min, r) => (!min || r.date < min ? r.date : min), null)
+  const reachesBack = from ? from < start : firstRecord !== null && firstRecord < start
+  const older = reachesBack
+    ? new Map(serviceScores(records, targets, coordinatorIds, from, dayBefore, otif).map((s) => [s.coordinatorId, s]))
+    : null
+  const tallies = pos ? tallyServicePos(servicePoOutcomes(records, pos, start, to)) : null
+  const mails = new Map<string, number>()
+  for (const r of records) if (r.coordinator_id && inServicePeriod(r, start, to)) mails.set(r.coordinator_id, (mails.get(r.coordinator_id) ?? 0) + 1)
+
+  return coordinatorIds
+    .map((coordinatorId): ServiceScore => {
+      const before = older?.get(coordinatorId)
+      const missingMonths = before?.missingMonths ?? []
+      const sent = (before?.mails ?? 0) + (mails.get(coordinatorId) ?? 0)
+      if (!tallies) return { coordinatorId, totalCustomers: null, missingMonths, mails: sent, mailRatio: null, sumOfScore: 0, finalScore: null }
+      const tally = tallies.get(coordinatorId) ?? emptyServicePoTally()
+      const olderTotal = before?.totalCustomers ?? 0
+      const counted = olderTotal + tally.closed - tally.leftOut
+      const good = Math.min(olderTotal, (before?.sumOfScore ?? 0) / SERVICE_ROW_POINTS) + tally.inTime
+      return {
+        coordinatorId,
+        totalCustomers: counted,
+        missingMonths,
+        mails: sent,
+        mailRatio: counted > 0 ? good / counted : null,
+        sumOfScore: good * SERVICE_ROW_POINTS,
+        finalScore: counted > 0 ? (good / counted) * SERVICE_SCORE_CAP : null,
+        pos: tally,
+      }
+    })
+    .sort((a, b) => (b.finalScore ?? -1) - (a.finalScore ?? -1) || b.mails - a.mails)
 }
 
 /** Each coordinator's service score for the period; everyone listed gets a line. Highest final score first. */

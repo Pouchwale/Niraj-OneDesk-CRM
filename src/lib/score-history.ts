@@ -14,8 +14,9 @@
  * - Quotations: score ÷ customers (the sheet's AVG SCORE), by enquiry date.
  * - Billing Issues: the stepped score from the number of issues as
  *   Responsible Person 1; a year is the average of its months.
- * - Service: the monthly Final score; a week shows the mails only (Total
- *   Customers is a monthly number) and a year is the average of its months.
+ * - Service: from November 2026 (and the week of 31 Oct) by PO, the POs whose
+ *   customer was emailed in time ÷ the POs counted (service-po-score.ts);
+ *   before that the points formula. A year is the average of its months.
  * - Self Leads: conversion, closed ÷ connected, by lead date.
  *
  * Scores are kept and worked out as each module scores them (out of 100);
@@ -28,9 +29,9 @@
 
 import { billingIssueScore } from './billing-issues'
 import { conversionsOf, dayFor } from './quotation-stats'
-import { serviceScores } from './service-records'
+import { servicePeriodScores, serviceScores, type ServiceScore } from './service-records'
 import type { AttendanceEntry, BillingIssue, Quotation, RobiOffDay, SelfLead, ServiceCustomerTarget, ServiceRecord } from './types'
-import type { OtifCustomerCounts } from '../../shared/service-otif'
+import { SERVICE_PO_RULE_FIRST_WEEK, SERVICE_PO_RULE_FROM, type OtifCustomerCounts, type ServicePo } from '../../shared/service-otif'
 import type { PeriodWeighting, WeightingSetting } from './weightage'
 
 export type PeriodKind = 'week' | 'month' | 'year'
@@ -42,7 +43,7 @@ export const SCORE_MODULES: { id: ScoreModule; label: string; short: string; hin
   { id: 'kpi_dispute', label: 'Overdue Scoring – Dispute', short: 'Overdue Scoring – Dispute', hint: 'The weekly Overdue Scoring score (Dispute Overdue tab, customers in dispute) as the gap from 100%; a month or year is the average of its weeks.' },
   { id: 'quotations', label: 'Quotations', short: 'Quotations', hint: 'Average points per customer (Closed + New 100, Closed + Existing 50) as the gap from 100, counted by enquiry date: 85 points shows as -15.' },
   { id: 'billing', label: 'Billing Issues', short: 'Billing', hint: 'From the number of issues as Responsible Person 1, as the gap from 100: 0 issues → 0, 1 → -50, 2 → -100, 3-5 → -125, 6-10 → -150, more → -200. A year is the average of its months.' },
-  { id: 'service', label: 'Service', short: 'Service', hint: 'The monthly Final score as the gap from 100 (0 at best). A week shows the mails only; a year is the average of its months.' },
+  { id: 'service', label: 'Service', short: 'Service', hint: 'From 1 Nov 2026: the POs closed that period (OTIF) whose customer was emailed in time, as the gap from 100. Early and On Time: by the PO Closed Date; Delay: before the RFD date (with none, the PO is left out). A year is the average of its months.' },
   { id: 'self_leads', label: 'Self Leads', short: 'Self Leads', hint: 'New leads in a week against the target (3 or more 0%, 1–2 -70%, none -100%, as the administrator sets); a month is the average of its weeks.' },
 ]
 
@@ -572,6 +573,8 @@ export interface ScoreInputs {
   serviceOtif?: OtifCustomerCounts | null
   /** The same by week (its Saturday), for a week's Service score (16 Nov 2026); left out: weeks show the mails only. */
   serviceOtifWeeks?: OtifCustomerCounts | null
+  /** The closed OTIF POs, for the score by PO (30 Nov 2026); null when not read; left out: the older formula. */
+  servicePos?: readonly ServicePo[] | null
   /** The administrator's Self Leads targets by dates (16 Nov 2026); none: 3 leads for full marks, 30% for fewer. */
   selfLeadTargets?: readonly LeadTarget[]
   selfLeads: readonly SelfLead[]
@@ -701,8 +704,30 @@ function billingEntries(inputs: ScoreInputs, start: string, end: string, firstIs
   }))
 }
 
+/** A period's Service scores by PO (30 Nov 2026). */
+function servicePoEntries(inputs: ScoreInputs, start: string, end: string, pos: readonly ServicePo[] | null, nameOf: (id: string) => string): ScoreEntry[] {
+  const ids = inputs.coordinators.map((c) => c.id)
+  return servicePeriodScores(inputs.serviceRecords, inputs.serviceTargets, ids, start, end, inputs.serviceOtif, pos).map((s: ServiceScore) => ({
+    coordinatorId: s.coordinatorId,
+    name: nameOf(s.coordinatorId),
+    module: 'service' as const,
+    score: s.finalScore === null ? null : round(s.finalScore, 2),
+    detail: {
+      mails: s.mails,
+      points: s.sumOfScore,
+      customers: s.totalCustomers,
+      closedPos: s.pos?.closed ?? null,
+      inTime: s.pos?.inTime ?? null,
+      late: s.pos?.late ?? null,
+      noMail: s.pos?.noMail ?? null,
+      leftOut: s.pos?.leftOut ?? null,
+    },
+  }))
+}
+
 function serviceMonthEntries(inputs: ScoreInputs, month: string, nameOf: (id: string) => string): ScoreEntry[] {
   const { start, end } = periodRange('month', month)
+  if (inputs.servicePos !== undefined && start >= SERVICE_PO_RULE_FROM) return servicePoEntries(inputs, start, end, inputs.servicePos, nameOf)
   return serviceScores(inputs.serviceRecords, inputs.serviceTargets, inputs.coordinators.map((c) => c.id), start, end, inputs.serviceOtif)
     .filter((s) => s.mails > 0 || s.totalCustomers !== null)
     .map((s) => ({
@@ -715,6 +740,7 @@ function serviceMonthEntries(inputs: ScoreInputs, month: string, nameOf: (id: st
 }
 
 function serviceWeekEntries(inputs: ScoreInputs, start: string, end: string, nameOf: (id: string) => string): ScoreEntry[] {
+  if (inputs.servicePos !== undefined && start >= SERVICE_PO_RULE_FIRST_WEEK) return servicePoEntries(inputs, start, end, inputs.servicePos, nameOf)
   // Since 16 Nov 2026 a week has a score of its own: (points ÷ the week's OTIF customers) × 10, at most 100.
   if (inputs.serviceOtifWeeks !== undefined) {
     const weeks = inputs.serviceOtifWeeks

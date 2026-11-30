@@ -7,7 +7,7 @@ import type { AuthUser } from '../../../shared/auth'
 import { teamDayScores } from '../../../src/features/assistant/scores'
 import { attendanceLookup, kpiWeekOf, type KpiWeek, type ScoreInputs } from '../../../src/lib/score-history'
 import { toLocalISODate } from '../../../src/lib/utils'
-import type { OtifCustomerCounts } from '../../../shared/service-otif'
+import type { OtifCustomerCounts, ServicePo } from '../../../shared/service-otif'
 import type { DataStore } from '../data/store'
 import type { SnapshotStore } from '../snapshots/store'
 
@@ -18,8 +18,8 @@ export function scoreInputs(
   snapshots: SnapshotStore,
   roster: () => AuthUser[],
   now: () => Date = () => new Date(),
-  /** The Service score's Total Customers from the OTIF file, by month and by week; null when it is not read. */
-  serviceOtif: () => { months: OtifCustomerCounts; weeks: OtifCustomerCounts } | null = () => null
+  /** The Service score's OTIF figures: counts by month and week, and the closed POs; null when the file is not read. */
+  serviceOtif: () => { months: OtifCustomerCounts; weeks: OtifCustomerCounts; pos: ServicePo[] | null } | null = () => null
 ): ScoreInputs {
   const snap = data.snapshot()
   const coordinators = roster()
@@ -62,7 +62,7 @@ export function scoreInputs(
     serviceTargets: snap.serviceTargets ?? [],
     ...(() => {
       const otif = serviceOtif()
-      return { serviceOtif: otif?.months ?? null, serviceOtifWeeks: otif?.weeks ?? null }
+      return { serviceOtif: otif?.months ?? null, serviceOtifWeeks: otif?.weeks ?? null, servicePos: otif?.pos ?? null }
     })(),
     selfLeads: snap.selfLeads ?? [],
   }

@@ -29,6 +29,8 @@ interface Deps {
   servicePo: ServicePoFile
   coordinators: () => { id: string; name: string }[]
   logger: Logger
+  /** Told the PO numbers and RFD dates of each read, to keep them (rfd-store.ts). */
+  onRead?: (jobs: { poNo: string; rfdDate: string | null }[], at: string) => void
   fetch?: typeof fetch
   now?: () => Date
 }
@@ -120,6 +122,13 @@ export function createOpenJobsSource(deps: Deps): OpenJobsSource {
       held = { at: now().getTime(), fetchedAt: now().toISOString(), rows }
       lastError = null
       deps.logger.info('open jobs: inventory app read', { rows: rows.length })
+      try {
+        const dates = rows.map(({ report, row }) => toOpenJob(row, report, null, () => null)).filter((j): j is OpenJob => j !== null)
+        deps.onRead?.(dates.map((j) => ({ poNo: j.poNo, rfdDate: j.rfdDate })), held.fetchedAt)
+      } catch (err) {
+        // The jobs were read; only keeping their RFD dates failed.
+        deps.logger.error('open jobs: RFD dates not saved', { error: err instanceof Error ? err.message : String(err) })
+      }
     } catch (err) {
       lastError = err instanceof Error ? err.message : 'Could not read the inventory app.'
       deps.logger.warn('open jobs: inventory app not read', { error: lastError })

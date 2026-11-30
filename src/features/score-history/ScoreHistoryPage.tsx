@@ -138,6 +138,11 @@ function detailText(e: ScoreEntry, kind: PeriodKind): string {
     case 'billing':
       return kind === 'year' ? `${plural(d.issues, 'issue')}; average of ${plural(d.months, 'month')}` : plural(d.issues, 'issue')
     case 'service':
+      // By PO since 30 Nov 2026 (closedPos is there); older periods keep the figures they were scored with.
+      if (d.closedPos !== undefined) {
+        if (d.closedPos === null) return 'The OTIF file or the RFD dates could not be read'
+        return `${d.inTime} of ${plural(d.customers, 'PO')} emailed in time (${d.late} too late, ${d.noMail} not emailed)${d.leftOut ? `; ${d.leftOut} left out` : ''}`
+      }
       if (kind === 'year') return `${plural(d.mails, 'mail')}; average of ${plural(d.months, 'month')}`
       if (kind === 'week' && d.customers === undefined) return `${plural(d.mails, 'mail')}, ${d.points} points (the score is monthly)`
       if (kind === 'week') return `${plural(d.mails, 'mail')}, ${d.points} points ÷ ${d.customers ?? '—'} customers with a PO closed that week`

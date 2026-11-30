@@ -6,12 +6,15 @@
  * was the number of different customers from 16 Nov 2026. Nobody types it.
  * The mails stay every Service record of the coordinator in the period, and
  * the score is still (points ÷ the number) × 10: mails are not matched to POs.
+ * Since 30 Nov 2026 that is only for POs closed before November 2026; later
+ * ones are scored PO by PO (SERVICE_PO_RULE_FROM, below).
  *
  * The names below still say "customers" (OtifCustomerCounts and so on) so the
  * score history, the server and the screen keep reading the same field.
  */
 
 import type { OtifLiveRow } from './otif-reports'
+import { poKey } from './service-po'
 
 export const SERVICE_OTIF_ROUTE = '/api/service-otif'
 
@@ -20,6 +23,55 @@ export const OTIF_CUSTOMERS_FROM = '0000-01'
 
 /** month (yyyy-mm) → coordinator id → different POs closed. */
 export type OtifCustomerCounts = Record<string, Record<string, number>>
+
+/**
+ * The Service score by PO (30 Nov 2026, the user's rule;
+ * src/lib/service-po-score.ts) is for POs closed from this day. Earlier
+ * months keep the points formula above.
+ */
+export const SERVICE_PO_RULE_FROM = '2026-11-01'
+
+/** The first Saturday-to-Friday week scored by PO, its 31 October included (the user's choice). */
+export const SERVICE_PO_RULE_FIRST_WEEK = '2026-10-31'
+
+/**
+ * Emails that also count for another coordinator's POs, from
+ * SERVICE_PO_RULE_FROM (21 Nov 2026, the user's choice): Aniketa Jadav
+ * (coord-6) mailed Disha Acharya's customers before Disha took over. They
+ * stay recorded under Aniketa.
+ */
+export const SERVICE_MAILS_COUNT_FOR: readonly { from: string; to: string }[] = [{ from: 'coord-6', to: 'user-mu6lihq4-pcxcy' }]
+
+/** One PO closed in OTIF under a CRM coordinator, from SERVICE_PO_RULE_FIRST_WEEK on. */
+export interface ServicePo {
+  /** As compared (poKey). */
+  poNo: string
+  coordinatorId: string
+  customer: string | null
+  /** PO Closed Date, yyyy-mm-dd. */
+  closed: string
+  /** PO Due Date (Production Order Due Date). */
+  due: string | null
+  /** The inventory app's PO RFD Date, as the CRM last saw it while the PO was open. */
+  rfd: string | null
+}
+
+/** The closed POs the Service score matches emails against, each once; the RFD dates are added after. */
+export function closedServicePos(
+  rows: readonly Pick<OtifLiveRow, 'poNo' | 'poClosedDate' | 'poDueDate' | 'customerName' | 'relationManager'>[],
+  coordinatorOf: (relationManager: string | null) => string | null
+): ServicePo[] {
+  const out = new Map<string, ServicePo>()
+  for (const r of rows) {
+    if (!r.poClosedDate || r.poClosedDate < SERVICE_PO_RULE_FIRST_WEEK) continue
+    const poNo = poKey(r.poNo)
+    const coordinatorId = coordinatorOf(r.relationManager)
+    if (!poNo || !coordinatorId) continue
+    const key = `${coordinatorId}|${poNo}`
+    if (!out.has(key)) out.set(key, { poNo, coordinatorId, customer: r.customerName, closed: r.poClosedDate, due: r.poDueDate, rfd: null })
+  }
+  return [...out.values()]
+}
 
 export interface OtifCustomerTally {
   counts: OtifCustomerCounts
@@ -41,6 +93,8 @@ export interface ServiceOtifResponse {
   /** By week (its Saturday), for the Service score of a week. */
   weeks: OtifCustomerCounts | null
   unmatched: OtifCustomerTally['unmatched'] | null
+  /** The closed POs from SERVICE_PO_RULE_FIRST_WEEK on, for the score by PO. */
+  pos: ServicePo[] | null
 }
 
 /** The Saturday starting the company week (Saturday to Friday) a day falls in. */
