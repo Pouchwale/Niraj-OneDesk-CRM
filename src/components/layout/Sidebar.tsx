@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { NavLink, useLocation } from 'react-router-dom';
 import { motion, AnimatePresence } from 'motion/react';
-import { LayoutDashboard, CalendarRange, BarChart3, Users, Settings, ChevronLeft, ChevronDown, X, ShieldCheck, Building2, AlertTriangle, PackageCheck, FileText, ReceiptText, Mail, UserPlus, PartyPopper, History, ShoppingCart } from 'lucide-react';
+import { LayoutDashboard, CalendarRange, BarChart3, Users, Settings, ChevronLeft, ChevronDown, X, ShieldCheck, Building2, AlertTriangle, PackageCheck, FileText, Mail, UserPlus, PartyPopper, History, ShoppingCart } from 'lucide-react';
 import { useAuth } from '@/features/auth/AuthContext';
 import { cn } from '@/lib/utils';
 import { isRfdOnly } from '@/lib/users/rfd-only';
@@ -43,7 +43,6 @@ export const Sidebar = ({ collapsed, onCollapse, mobileOpen, onMobileClose }: Si
         : undefined,
     },
     { to: '/pre-sales', icon: ShoppingCart, label: 'Pre Sales Analysis', show: !rfdOnly && on('pre_sales') },
-    { to: '/billing-issues', icon: ReceiptText, label: 'Billing Issues', show: on('billing_issues') },
     { to: '/service', icon: Mail, label: 'Service', show: !rfdOnly && on('service') },
     { to: '/self-leads', icon: UserPlus, label: 'Self Leads', show: !rfdOnly && on('self_leads') },
     { to: '/festivals', icon: PartyPopper, label: 'Festivals', show: isAdmin },

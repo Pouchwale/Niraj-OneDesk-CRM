@@ -16,6 +16,7 @@
  */
 
 import { isMissingCoordinator } from './coordinator-aliases'
+import { portalCoordinatorName } from '../../shared/staff-names'
 
 export interface OwnedRow {
   assigned_coordinator_id: string | null
@@ -60,7 +61,9 @@ export function ownerOf(
   const sameName = sameNameId ? userName(sameNameId) : undefined
   if (sameNameId && sameName) return { key: `id:${sameNameId}`, name: sameName, inCrm: true }
   if (fromFile && !isMissingCoordinator(fromFile)) {
-    return { key: fileKey(fromFile), name: fromFile, inCrm: false }
+    // Found by what the file wrote, shown as the portal writes it.
+    const name = portalCoordinatorName(fromFile)
+    return { key: fileKey(name), name, inCrm: false }
   }
   return { key: OWNER_NONE_KEY, name: 'Unassigned', inCrm: false }
 }

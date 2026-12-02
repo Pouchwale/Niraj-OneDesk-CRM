@@ -3,14 +3,16 @@
  * Ref No., Date, Due on, Overdue by days, Gross Amount, Pending Amount).
  *
  * The table is added by the CRM rather than typed by Robi: every figure comes
- * from the invoices, in full, with a total. An email link can carry only plain
+ * from the invoices and the credits not yet adjusted (1 Dec 2026), and the
+ * totals are the customer screen's, which are SAP's. An email link can carry only plain
  * text, so the lined table cannot travel in it: the email opens with the message
  * already written and an empty line, and the table is copied for Ctrl+V there.
  * (It first opened empty, which looked broken and could have gone out blank.)
  * The plain text table is what is left for a program that cannot take that.
  */
 
-import { daysPastDue, groupCustomers, invoiceValue, isWorkingInvoice, type CustomerAccount } from './customer-accounts'
+import { sapFigures, type ActiveCredit, type BillLine } from './active-credits'
+import { daysPastDue, groupCustomers, isWorkingInvoice, type CustomerAccount } from './customer-accounts'
 import { normalizeBpCode } from './bp-code'
 import type { EmailProvider } from './messaging'
 import type { Company } from './types'
@@ -29,34 +31,64 @@ export const plainInvoiceNo = (invoiceNo: string | null | undefined) =>
   (invoiceNo ?? '').replace(/ \(\d{2}-[A-Z][a-z]{2}-\d{4}\)$/, '') || '-'
 
 const money = (n: number) => (Math.round((n || 0) * 100) / 100).toFixed(2)
-export { money as statementAmount }
 
 /** The table's title: the customer's name alone (the "(Label & Pouch)" was removed on 23 Nov 2026). */
 export const invoiceTableTitle = (name: string) => name
 
-/** One row per invoice: Ref No., Date, Due on, Overdue by days, Gross Amount, Pending Amount. */
-export function invoiceTableRows(customer: CustomerAccount, today: string = todayISO()): string[][] {
-  return customer.invoices.map((invoice) => {
-    const days = daysPastDue(invoice.due_date, today)
-    return [
-      plainInvoiceNo(invoice.invoice_no),
-      statementDate(invoice.invoice_date),
-      statementDate(invoice.due_date),
-      days > 0 ? String(days) : '-',
-      money(invoiceValue(invoice)),
-      money(invoice.total_amount || 0),
-    ]
-  })
+/** An invoice by its number; anything else (a payment, a journal entry) also says what it is. */
+function lineRef(line: BillLine): string {
+  if (line.type === 'AR Invoice') return plainInvoiceNo(line.refNo)
+  return line.refNo ? `${line.type} ${plainInvoiceNo(line.refNo)}` : line.type
 }
 
-export function invoiceTableText(customer: CustomerAccount, today: string = todayISO()): string {
-  const lines = invoiceTableRows(customer, today).map((row) => row.join(' | '))
+export interface InvoiceTable {
+  /** One row per invoice or credit: Ref No., Date, Due on, Overdue by days, Gross Amount, Pending Amount. */
+  rows: string[][]
+  gross: string
+  pending: string
+  /** After credits; null when no invoice is overdue. */
+  overdue: string | null
+}
+
+/** The table's rows and totals, the same for the email, the plain text and the PDF. */
+export function invoiceTable(
+  customer: CustomerAccount,
+  credits: readonly ActiveCredit[],
+  today: string = todayISO()
+): InvoiceTable {
+  const sap = sapFigures(customer, credits)
+  return {
+    rows: sap.lines.map((line) => {
+      // A credit is money owed to the customer: it has no due date and is never overdue.
+      const days = line.credit ? 0 : daysPastDue(line.dueDate, today)
+      return [
+        lineRef(line),
+        statementDate(line.date),
+        line.credit ? '-' : statementDate(line.dueDate),
+        days > 0 ? String(days) : '-',
+        money(line.gross ?? line.pending),
+        money(line.pending),
+      ]
+    }),
+    gross: money(sap.totals.gross),
+    pending: money(sap.totals.pending),
+    overdue: customer.overdue > 0 ? money(sap.overdue) : null,
+  }
+}
+
+export function invoiceTableText(
+  customer: CustomerAccount,
+  credits: readonly ActiveCredit[],
+  today: string = todayISO()
+): string {
+  const table = invoiceTable(customer, credits, today)
+  const lines = table.rows.map((row) => row.join(' | '))
   return [
     invoiceTableTitle(customer.name),
     'Ref No. | Date | Due on | Overdue by days | Gross Amount | Pending Amount',
     ...lines,
-    `Total | - | - | - | ${money(customer.totalAmount)} | ${money(customer.outstanding)}`,
-    ...(customer.overdue > 0 ? [`Total Overdue: ${money(customer.overdue)}`] : []),
+    `Total | - | - | - | ${table.gross} | ${table.pending}`,
+    ...(table.overdue !== null ? [`Total Overdue: ${table.overdue}`] : []),
   ].join('\n')
 }
 
@@ -76,8 +108,13 @@ const cell = (value: string, align: 'left' | 'right' | 'center' = 'left', extra 
  * The table with real lines, in the user's layout (21 Nov 2026). Styles are
  * written on every cell because mail programs drop style sheets.
  */
-export function invoiceTableHtml(customer: CustomerAccount, today: string = todayISO()): string {
-  const rows = invoiceTableRows(customer, today).map(
+export function invoiceTableHtml(
+  customer: CustomerAccount,
+  credits: readonly ActiveCredit[],
+  today: string = todayISO()
+): string {
+  const table = invoiceTable(customer, credits, today)
+  const rows = table.rows.map(
     ([ref, date, due, days, gross, pending]) =>
       `<tr>${[cell(escapeHtml(ref)), cell(date, 'right'), cell(due), cell(days), cell(gross, 'right'), cell(pending, 'right')].join('')}</tr>`
   )
@@ -87,8 +124,8 @@ export function invoiceTableHtml(customer: CustomerAccount, today: string = toda
     `<tr>${cell(escapeHtml(invoiceTableTitle(customer.name)), 'center', 'font-size:14px;', 6)}</tr>`,
     `<tr>${['Ref No.', 'Date', 'Due on', 'Overdue<br>by days', 'Gross Amount', 'Pending Amount'].map((h) => cell(h, 'left', 'vertical-align:top;')).join('')}</tr>`,
     ...rows,
-    `<tr>${cell('Total', 'left', bold, 4)}${cell(money(customer.totalAmount), 'right', bold)}${cell(money(customer.outstanding), 'right', bold)}</tr>`,
-    ...(customer.overdue > 0 ? [`<tr>${cell('Total Overdue', 'left', bold, 5)}${cell(money(customer.overdue), 'right', bold)}</tr>`] : []),
+    `<tr>${cell('Total', 'left', bold, 4)}${cell(table.gross, 'right', bold)}${cell(table.pending, 'right', bold)}</tr>`,
+    ...(table.overdue !== null ? [`<tr>${cell('Total Overdue', 'left', bold, 5)}${cell(table.overdue, 'right', bold)}</tr>`] : []),
     '</table>',
   ].join('')
 }

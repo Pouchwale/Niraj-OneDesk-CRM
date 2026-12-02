@@ -74,6 +74,7 @@ import { GroupScoreTable, groupSheets, type GroupPerson } from './GroupScoreTabl
 import { LeadTargetCard } from './LeadTargetCard'
 import { ScoreGroupTabs } from './ScoreGroupTabs'
 import { scoreModulesOff } from '../../../shared/module-access'
+import { portalCoordinatorName } from '../../../shared/staff-names'
 import { cn, formatCurrency, formatDate } from '@/lib/utils'
 import { formatFinal, formatPart, formatScore } from './format'
 
@@ -92,7 +93,7 @@ const BAD = 'text-rose-600 dark:text-rose-400'
 /* Shared cell styles: compact below wide screens so every column fits. */
 const TH = 'px-2 py-2 text-right text-[11px] font-medium xl:text-xs'
 const TD = 'px-2 py-2 text-right text-[13px] tabular-nums xl:text-sm'
-const NAME_TD = 'truncate px-3 py-2 text-left text-[13px] font-medium xl:text-sm'
+const NAME_TD = 'break-words px-3 py-2 text-left text-[13px] font-medium xl:text-sm'
 /** The final score column, last in every table: tinted, bold, a divider before it. */
 const FINAL_COL = 'border-l border-border/60 bg-primary/5 font-semibold'
 
@@ -102,12 +103,10 @@ function toneOf(module: ScoreModule, score: number | null): string {
   if (module === 'robi') return scoreTone(score)
   if (module === 'kpi' || module === 'kpi_dispute') return scoreTone(kpiGap(score))
   if (module === 'quotations') return score >= 50 ? GOOD : score >= 25 ? WARN : BAD
-  if (module === 'billing') return score >= 50 ? GOOD : score >= 0 ? WARN : BAD
   if (module === 'service') return score >= 80 ? GOOD : score >= 50 ? WARN : BAD
   return 'text-foreground'
 }
 
-/** A final score from one module only is marked: a 0 from billing alone is not an all-round 0. */
 /** A final score as shown: the two scores' (before 28 Nov 2026) or the one weighted score's (since). */
 type FinalShown = ReturnType<typeof finalScoreOf> & { weighted?: WeightedFinal }
 
@@ -115,6 +114,7 @@ type FinalShown = ReturnType<typeof finalScoreOf> & { weighted?: WeightedFinal }
 const WEIGHTED_NAME = 'Final score'
 const WEIGHTED_HINT = `Since ${formatDate(WEIGHTING_FROM)} each person has one final score: the weighted sum of the items in their weightage (Admin Panel → Final score weightage), shown as the gap from 100. Each group shows the points it took off the final score, so the groups add up to it; click a group’s heading to see the scores inside it. No scaling: an item with no score — CAPA and FMS until that app is connected — counts as zero for its share.`
 
+/** A final score from one module only is marked: it is not an all-round score. */
 const OneModule = ({ final }: { final: FinalShown }) =>
   !final.weights && final.parts.length === 1 ? <span className="ml-0.5 text-muted-foreground" title="Only one module had a score this period">*</span> : null
 
@@ -135,8 +135,6 @@ function detailText(e: ScoreEntry, kind: PeriodKind): string {
       return d.weeks === 1 ? 'The score of 1 week' : `The average of ${plural(d.weeks, 'week')}’ scores`
     case 'quotations':
       return `${plural(d.quotations, 'quotation')}, ${d.conversions} converted (${d.newConversions} new, ${d.existingConversions} existing); ${plural(d.totalScore, 'point')} ÷ ${plural(d.customers, 'customer')}${d.amount ? `; ${formatCurrency(d.amount)}` : ''}`
-    case 'billing':
-      return kind === 'year' ? `${plural(d.issues, 'issue')}; average of ${plural(d.months, 'month')}` : plural(d.issues, 'issue')
     case 'service':
       // By PO since 30 Nov 2026 (closedPos is there); older periods keep the figures they were scored with.
       if (d.closedPos !== undefined) {
@@ -269,7 +267,7 @@ export function ScoreHistoryPage() {
     const teams = new Map(coordinators.map((c) => [c.id, c.module ?? null]))
     // A disabled account is left out while disabled; its history is kept and returns when enabled.
     const disabled = getDisabledIds()
-    for (const p of periods) for (const e of p.entries) if (!names.has(e.coordinatorId) && !disabled.has(e.coordinatorId)) names.set(e.coordinatorId, e.name)
+    for (const p of periods) for (const e of p.entries) if (!names.has(e.coordinatorId) && !disabled.has(e.coordinatorId)) names.set(e.coordinatorId, portalCoordinatorName(e.name))
     return [...names.entries()].map(([id, name]) => ({ id, name, team: teams.get(id) ?? null })).sort((a, b) => a.name.localeCompare(b.name))
   }, [canManageTeam, user, periods])
 

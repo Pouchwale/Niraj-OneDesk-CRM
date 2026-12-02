@@ -19,6 +19,7 @@ import type { OverduePayment } from '../../lib/types'
 import { isBankrupt, isDispute, isSetAside } from '../../lib/no-followup'
 import { calculateCollectionsKpi, type KpiInputRow } from './kpi-calculator'
 import type { KpiBook, ScoreRow, SnapshotTableRow } from '../../../shared/snapshots'
+import { portalCoordinatorName } from '../../../shared/staff-names'
 
 /** The column names of the transformed day, exactly as Niki's sheet has them. */
 export const DAY_COLUMNS = [
@@ -161,8 +162,11 @@ export function scoreTwoDays(oldTable: SnapshotTableRow[], newTable: SnapshotTab
     flags.push('The two days hold the same balances for every coordinator — nothing changed between them, so every achievement is zero.')
   }
 
+  // The calculator pairs the two days by name, and a name can change between
+  // them: a coordinator in both days takes the newer day's name in both.
+  const nameNow = new Map(newTable.map((r) => [r.coordinatorId, r.coordinatorName]))
   const input = (row: SnapshotTableRow, withTargets: boolean): KpiInputRow => ({
-    Coordinator: row.coordinatorName,
+    Coordinator: nameNow.get(row.coordinatorId) ?? row.coordinatorName,
     'Balance Due': row.balanceDue,
     '0-30': row.due0to30,
     '31-60': row.due31to60,
@@ -215,7 +219,7 @@ export function daySheet(table: SnapshotTableRow[], withTargets = true): Cell[][
   }
   return [
     [...(withTargets ? DAY_COLUMNS : DAY_COLUMNS_WITHOUT_TARGETS)],
-    ...table.map((row) => cells(row.coordinatorName, row)),
+    ...table.map((row) => cells(portalCoordinatorName(row.coordinatorName), row)),
     cells('Total', totalOfDay(table)),
   ]
 }
@@ -229,7 +233,7 @@ export function resultSheet(rows: ScoreRow[]): Cell[][] {
   const sum = (pick: (row: ScoreRow) => number) => round2(rows.reduce((t, row) => t + pick(row), 0))
   return [
     [...RESULT_COLUMNS],
-    ...rows.map((r) => [r.coordinatorName, r.target30to120, r.achieve30to120, r.target120Plus, r.achieve120Plus, kpiGapLabel(r.kpiScore)]),
+    ...rows.map((r) => [portalCoordinatorName(r.coordinatorName), r.target30to120, r.achieve30to120, r.target120Plus, r.achieve120Plus, kpiGapLabel(r.kpiScore)]),
     ['Total', sum((r) => r.target30to120), sum((r) => r.achieve30to120), sum((r) => r.target120Plus), sum((r) => r.achieve120Plus), null],
   ]
 }

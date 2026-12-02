@@ -28,13 +28,15 @@ import {
   type RobiDay,
   type ScoreEntry,
   type ScoreInputs,
+  groupFinalOf,
+  withoutRemovedModules,
+  type PeriodScores,
 } from './score-history'
-import type { BillingIssue, Quotation, SelfLead, ServiceRecord } from './types'
+import type { Quotation, SelfLead, ServiceRecord } from './types'
 
 const robi = (score: number, done = 8, given = 8): RobiDay => ({ score, done, given, extra: 0, credited: 0 })
 const quote = (id: string, coordinator: string, inquiry: string, status: Quotation['status'], type: Quotation['customer_type'], customer: string, amount: number | null = null) =>
   ({ id, coordinator_id: coordinator, inquiry_date: inquiry, quotation_date: inquiry, closing_date: null, created_at: `${inquiry}T09:00:00.000Z`, status, customer_type: type, customer_name: customer, amount }) as unknown as Quotation
-const issue = (date: string, who: string) => ({ id: `b-${date}-${who}`, date, responsible_1: who }) as unknown as BillingIssue
 const mail = (date: string, who: string, informed: boolean) => ({ id: `s-${date}-${who}`, date, coordinator_id: who, information_date: informed ? date : null }) as unknown as ServiceRecord
 const lead = (date: string, who: string, connected: boolean, status: SelfLead['status']) =>
   ({ id: `l-${date}-${status}`, date, coordinator_id: who, connected, status, value: null, referred_by_name: null }) as unknown as SelfLead
@@ -58,7 +60,6 @@ const inputs: ScoreInputs = {
     { book: 'dispute', weekStart: '2026-10-26', generatedAt: '2026-11-02T12:00:00.000Z', rows: [{ coordinatorId: 'c2', kpiScore: 50 }, { coordinatorId: null, kpiScore: 10 }] },
   ],
   quotations: [quote('q1', 'c1', '2026-10-27', 'closed', 'new', 'Alpha Foods', 50000), quote('q2', 'c1', '2026-10-28', 'open', 'existing', 'Beta Ltd')],
-  billingIssues: [issue('2026-10-28', 'c2'), issue('2026-10-29', 'c2')],
   serviceRecords: [mail('2026-10-27', 'c1', true), mail('2026-10-28', 'c1', false)],
   serviceTargets: [{ coordinatorId: 'c1', month: '2026-10', customers: 2, updatedBy: 'admin-0', updatedAt: '2026-10-01T00:00:00.000Z' }],
   selfLeads: [lead('2026-10-27', 'c1', true, 'closed'), lead('2026-10-28', 'c1', true, 'open'), lead('2026-10-29', 'c1', false, 'open')],
@@ -140,11 +141,6 @@ describe('scoring a week', () => {
     expect(pick(week.entries, 'quotations', 'c2')).toBeUndefined()
   })
 
-  it('gives everyone a billing score from the issue count: none is 100, two is 0', () => {
-    expect(pick(week.entries, 'billing', 'c1')).toMatchObject({ score: 100, detail: { issues: 0 } })
-    expect(pick(week.entries, 'billing', 'c2')).toMatchObject({ score: 0, detail: { issues: 2 } })
-  })
-
   it('shows service mails for a week, the score itself being monthly', () => {
     expect(pick(week.entries, 'service', 'c1')).toMatchObject({ score: null, detail: { mails: 2, points: 10 } })
   })
@@ -187,11 +183,6 @@ describe('scoring a week', () => {
     const withLeader = { ...inputs, quotations: [...inputs.quotations, quote('q9', 'leader-1', '2026-10-27', 'closed', 'new', 'Gamma Co')] }
     expect(computePeriod(withLeader, 'week', '2026-10-26', '2026-11-06').entries.some((e) => e.coordinatorId === 'leader-1')).toBe(false)
   })
-
-  it('has nothing before the billing log starts', () => {
-    const early = computePeriod(inputs, 'week', '2026-09-07', '2026-11-06')
-    expect(early.entries.filter((e) => e.module === 'billing')).toEqual([])
-  })
 })
 
 describe('scoring a month and a year', () => {
@@ -202,28 +193,25 @@ describe('scoring a month and a year', () => {
     expect(pick(month.entries, 'kpi', 'c1')).toMatchObject({ score: 80, detail: { weeks: 2 } })
   })
 
-  it('averages a year’s monthly billing scores, months so far only', () => {
+  it('averages a year’s monthly scores, months so far only', () => {
     const year = computePeriod(inputs, 'year', '2026', '2026-11-06')
-    // Bina: October 0 (two issues), November 100 (none) → 50 over 2 months.
-    expect(pick(year.entries, 'billing', 'c2')).toMatchObject({ score: 50, detail: { months: 2, issues: 2 } })
-    expect(pick(year.entries, 'billing', 'c1')?.score).toBe(100)
     expect(pick(year.entries, 'service', 'c1')).toMatchObject({ score: 50, detail: { months: 1 } })
     expect(pick(year.entries, 'robi', 'c1')?.score).toBe(-12)
   })
 })
 
 describe('the final score', () => {
-  it('averages the modules that have a score on a 0-100 scale: Robi as tasks done, billing as it is', () => {
+  it('averages the modules that have a score on a 0-100 scale: Robi as tasks done, the others as they are', () => {
     const final = finalScoreOf([
       { module: 'robi', score: -25 },
       { module: 'kpi', score: 60 },
       { module: 'quotations', score: 50 },
-      { module: 'billing', score: -25 },
+      { module: 'self_leads', score: 25 },
       { module: 'service', score: null },
     ])
-    // (75 + 60 + 50 - 25) / 4 = 40; the service week without a score is left out.
-    expect(final.score).toBe(40)
-    expect(final.parts.map((p) => p.module)).toEqual(['robi', 'kpi', 'quotations', 'billing'])
+    // (75 + 60 + 50 + 25) / 4 = 52.5; the service week without a score is left out.
+    expect(final.score).toBe(52.5)
+    expect(final.parts.map((p) => p.module)).toEqual(['robi', 'kpi', 'quotations', 'self_leads'])
   })
 
   it('has no final score when no module has one', () => {
@@ -235,23 +223,23 @@ describe('the final score', () => {
     const entries = [
       { module: 'robi' as const, score: -25 }, // 75
       { module: 'kpi' as const, score: 60 },
-      { module: 'billing' as const, score: -25 },
+      { module: 'self_leads' as const, score: 25 },
       { module: 'service' as const, score: null },
     ]
-    // Robi 40% x 75 + KPI 30% x 60 + Quotations 20% x 0 (no score) + Billing 10% x -25 = 30 + 18 + 0 - 2.5 = 45.5.
-    const final = finalScoreOf(entries, { robi: 40, kpi: 30, quotations: 20, billing: 10 })
-    expect(final.score).toBe(45.5)
-    expect(final.weights).toEqual({ robi: 40, kpi: 30, quotations: 20, billing: 10 })
+    // Robi 40% x 75 + KPI 30% x 60 + Quotations 20% x 0 (no score) + Self Leads 10% x 25 = 30 + 18 + 0 + 2.5 = 50.5.
+    const final = finalScoreOf(entries, { robi: 40, kpi: 30, quotations: 20, self_leads: 10 })
+    expect(final.score).toBe(50.5)
+    expect(final.weights).toEqual({ robi: 40, kpi: 30, quotations: 20, self_leads: 10 })
     // A module at 0% does not count, whatever it scored; the plain average is unchanged without a ratio.
     expect(finalScoreOf(entries, { robi: 50, kpi: 50 }).score).toBe(67.5)
-    expect(finalScoreOf(entries).score).toBe(36.7)
+    expect(finalScoreOf(entries).score).toBe(53.3)
     expect(finalScoreOf(entries, null).weights).toBeUndefined()
     // Nobody with no score at all has a final score, ratio or not.
     expect(finalScoreOf([{ module: 'service', score: null }], { robi: 100 }).score).toBeNull()
   })
 
   it('checks a ratio: known modules, 0-100 each, adding up to 100', () => {
-    expect(checkFinalWeights({ robi: 50, kpi: '30', quotations: 20, billing: 0 })).toEqual({ robi: 50, kpi: 30, quotations: 20 })
+    expect(checkFinalWeights({ robi: 50, kpi: '30', quotations: 20, service: 0 })).toEqual({ robi: 50, kpi: 30, quotations: 20 })
     expect(checkFinalWeights({ robi: 33.33, kpi: 33.33, quotations: 33.34 })).toEqual({ robi: 33.33, kpi: 33.33, quotations: 33.34 })
     expect(() => checkFinalWeights({ robi: 50, kpi: 40 })).toThrow(/add up to 90%/)
     expect(() => checkFinalWeights({ robi: 150 })).toThrow(/0 to 100/)
@@ -284,8 +272,8 @@ describe('the final score', () => {
 
   it('works on a whole period for one coordinator', () => {
     const week = computePeriod(inputs, 'week', '2026-10-26', '2026-11-06')
-    // Asha: Robi -13 → 87, KPI 90, quotations 50, billing 100, self leads 100 (3 new leads) → 427 / 5 = 85.4.
-    expect(finalScoreOf(week.entries.filter((e) => e.coordinatorId === 'c1')).score).toBe(85.4)
+    // Asha: Robi -13 → 87, KPI 90, quotations 50, self leads 100 (3 new leads) → 327 / 4 = 81.75.
+    expect(finalScoreOf(week.entries.filter((e) => e.coordinatorId === 'c1')).score).toBe(81.8)
   })
 })
 
@@ -299,7 +287,7 @@ describe('inputs', () => {
 
   it('finds the first day any module has data for', () => {
     expect(earliestDay(inputs)).toBe('2026-10-19')
-    expect(earliestDay({ ...inputs, robiDays: new Map(), kpiWeeks: [], quotations: [], billingIssues: [], serviceRecords: [], selfLeads: [] })).toBeNull()
+    expect(earliestDay({ ...inputs, robiDays: new Map(), kpiWeeks: [], quotations: [], serviceRecords: [], selfLeads: [] })).toBeNull()
   })
 })
 
@@ -378,7 +366,7 @@ describe('the two scores, Payments and Operations', () => {
   it('scales shares to exactly 100, and checks the groups and shares', async () => {
     const { checkGroupShares, checkScoreGroups, DEFAULT_SCORE_GROUPS, SCORE_MODULES, sharesWithin } = await import('./score-history')
     const operations = SCORE_MODULES.filter((m) => DEFAULT_SCORE_GROUPS[m.id] === 'operations')
-    const shares = sharesWithin({ robi: 10, kpi: 25, kpi_dispute: 10, quotations: 15, billing: 10, service: 20, self_leads: 10 }, operations)
+    const shares = sharesWithin({ robi: 10, kpi: 25, kpi_dispute: 10, quotations: 15, service: 30, self_leads: 10 }, operations)
     expect(Object.values(shares).reduce((a, n) => a + (n ?? 0), 0)).toBeCloseTo(100, 6)
     expect(sharesWithin({ robi: 100 }, operations)).toEqual({})
     expect(checkScoreGroups(DEFAULT_SCORE_GROUPS)).toEqual(DEFAULT_SCORE_GROUPS)
@@ -386,5 +374,40 @@ describe('the two scores, Payments and Operations', () => {
     const allPayments = Object.fromEntries(SCORE_MODULES.map((m) => [m.id, 'payments']))
     expect(() => checkScoreGroups(allPayments)).toThrow(/Operations needs at least one/)
     expect(() => checkGroupShares({ robi: 50, service: 50 }, 'payments', DEFAULT_SCORE_GROUPS)).toThrow(/Service is not in the Payments score/)
+  })
+})
+
+describe('Billing Issues, removed on 1 Dec 2026', () => {
+  // As a period locked before the removal holds it: a billing score, and a ratio with a share for it.
+  const locked = {
+    id: 'week:2026-11-14',
+    kind: 'week',
+    key: '2026-11-14',
+    start: '2026-11-14',
+    end: '2026-11-20',
+    lockedAt: '2026-11-24T00:00:00.000Z',
+    lockedBy: 'auto',
+    entries: [
+      { coordinatorId: 'c1', name: 'Asha', module: 'quotations', score: 50, detail: {} },
+      { coordinatorId: 'c1', name: 'Asha', module: 'billing', score: -100, detail: { issues: 12 } },
+      { coordinatorId: 'c1', name: 'Asha', module: 'service', score: 100, detail: {} },
+    ],
+    finalWeights: { robi: 40, quotations: 20, billing: 20, service: 20 },
+  } as unknown as PeriodScores
+
+  it('counts in no final score of a locked period, with a ratio or without', () => {
+    expect(groupFinalOf(locked, 'c1', 'operations').score).toBe(75)
+    expect(groupFinalOf({ ...locked, finalWeights: null }, 'c1', 'operations').score).toBe(75)
+  })
+
+  it('is left out of what a locked period shows, its other scores untouched', () => {
+    const shown = withoutRemovedModules(locked)
+    expect(shown.entries.map((e) => e.module)).toEqual(['quotations', 'service'])
+    expect(locked.entries).toHaveLength(3)
+    expect(withoutRemovedModules(shown)).toBe(shown)
+  })
+
+  it('is refused as a module of a new ratio', () => {
+    expect(() => checkFinalWeights({ robi: 90, billing: 10 })).toThrow(/no module/)
   })
 })

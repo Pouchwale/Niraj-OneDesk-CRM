@@ -4,7 +4,6 @@ import {
   customerAttention,
   customerInvoiceIds,
   customerOfInvoice,
-  customerReminderAmount,
   daysPastDue,
   groupCustomers,
   invoiceValue,
@@ -12,6 +11,7 @@ import {
 import { customerStillOpen } from './customer-open'
 import { demoCompanyStore } from './demo-companies'
 import { addFollowup, editFollowup, getFollowupCommitments, getFollowupsForInvoices } from './followups-api'
+import { customerReminderAmount } from './active-credits'
 import { renderMessage, suggestTemplate } from './message-templates'
 import type { Company, Followup } from './types'
 import { addDaysISO, todayISO } from './utils'
@@ -84,9 +84,9 @@ describe('the customer figures', () => {
 
   it('asks a reminder for the overdue money, or all of it when nothing is overdue', () => {
     const [late] = groupCustomers([invoice('a', 10, '2026-11-01'), invoice('b', 90, '2026-12-01')], TODAY)
-    expect(customerReminderAmount(late)).toBe(10)
+    expect(customerReminderAmount(late, [])).toBe(10)
     const [early] = groupCustomers([invoice('b', 90, '2026-12-01')], TODAY)
-    expect(customerReminderAmount(early)).toBe(90)
+    expect(customerReminderAmount(early, [])).toBe(90)
   })
 
   it('takes the most urgent invoice as the customer attention', () => {

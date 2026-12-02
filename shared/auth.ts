@@ -12,6 +12,7 @@
  */
 
 import { API_PREFIX } from './api'
+import type { StaffName } from './staff-names'
 
 export const AUTH_ROUTES = {
   login: `${API_PREFIX}/auth/login`,
@@ -70,6 +71,8 @@ export interface LoginRequest {
 export interface SessionResponse {
   user: AuthUser | null
   roster: AuthUser[]
+  /** The linked staff's names in the portal now (shared/staff-names.ts). */
+  staffNames?: readonly StaffName[]
 }
 
 export interface UserDraftRequest {

@@ -9,8 +9,9 @@ import type { jsPDF as JsPdf } from 'jspdf'
 import type autoTableFn from 'jspdf-autotable'
 import type { RowInput } from 'jspdf-autotable'
 
+import type { ActiveCredit } from './active-credits'
 import type { CustomerAccount } from './customer-accounts'
-import { invoiceTableRows, invoiceTableTitle, statementAmount } from './customer-statement'
+import { invoiceTable, invoiceTableTitle } from './customer-statement'
 import { todayISO } from './utils'
 
 export interface PdfTools {
@@ -29,23 +30,29 @@ export function invoicePdfFileName(customer: CustomerAccount, today: string = to
   return `Invoices - ${name} - ${today}.pdf`
 }
 
-export function buildInvoiceTablePdf(customer: CustomerAccount, tools: PdfTools, today: string = todayISO()): JsPdf {
+export function buildInvoiceTablePdf(
+  customer: CustomerAccount,
+  credits: readonly ActiveCredit[],
+  tools: PdfTools,
+  today: string = todayISO()
+): JsPdf {
+  const table = invoiceTable(customer, credits, today)
   const doc = new tools.jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' })
   const black: [number, number, number] = [0, 0, 0]
   const white: [number, number, number] = [255, 255, 255]
   const total = { fontStyle: 'bold' as const }
   const totalAmount = { fontStyle: 'bold' as const, halign: 'right' as const }
   const body: RowInput[] = [
-    ...invoiceTableRows(customer, today),
+    ...table.rows,
     [
       { content: 'Total', colSpan: 4, styles: total },
-      { content: statementAmount(customer.totalAmount), styles: totalAmount },
-      { content: statementAmount(customer.outstanding), styles: totalAmount },
+      { content: table.gross, styles: totalAmount },
+      { content: table.pending, styles: totalAmount },
     ],
-    ...(customer.overdue > 0
+    ...(table.overdue !== null
       ? [[
           { content: 'Total Overdue', colSpan: 5, styles: total },
-          { content: statementAmount(customer.overdue), styles: totalAmount },
+          { content: table.overdue, styles: totalAmount },
         ]]
       : []),
   ]

@@ -8,9 +8,18 @@
  * lock the screen; the upload shows how far it has got and gives up with a
  * clear message after a minute instead of spinning for ever; and the ten
  * minutes running out never closes the screen in the middle of a send.
+ *
+ * 2 Dec 2026 (the user: "many time the send proof button is not working"):
+ * Robi asks for proof the moment a follow-up is saved, and that follow-up is
+ * saved inside the customer's side panel, which stays open. That panel locks
+ * every click outside itself, so the proof screen showed on top but took no
+ * clicks: Choose and Send proof did nothing until the panel was shut. The proof
+ * screen is now a locked window of its own, above any open panel, so it always
+ * takes the clicks; Esc or a click beside it does not close it.
  */
 
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import * as DialogPrimitive from '@radix-ui/react-dialog'
 import { AlertTriangle, Camera, ImagePlus, Loader2, ShieldCheck } from 'lucide-react'
 import { toast } from 'sonner'
 
@@ -237,18 +246,29 @@ export function ProofGate() {
           : 'Send proof'
 
   return (
-    <div className="fixed inset-0 z-[200] flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm" role="dialog" aria-modal="true" data-testid="proof-gate">
+    <DialogPrimitive.Root open modal>
+      <DialogPrimitive.Portal>
+      <DialogPrimitive.Content
+        className="fixed inset-0 z-[200] flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm outline-none"
+        data-testid="proof-gate"
+        // It closes only when the proof is sent or the time runs out.
+        onEscapeKeyDown={(e) => e.preventDefault()}
+        onPointerDownOutside={(e) => e.preventDefault()}
+        onInteractOutside={(e) => e.preventDefault()}
+        // No jump to the hidden file box on opening.
+        onOpenAutoFocus={(e) => e.preventDefault()}
+      >
       <div className="w-full max-w-md space-y-4 rounded-2xl border border-border bg-background p-5 shadow-2xl">
         <div className="flex items-start gap-3">
           <div className="rounded-full bg-primary/10 p-2 text-primary">
             <ShieldCheck className="h-5 w-5" />
           </div>
           <div className="min-w-0 flex-1">
-            <h2 className="font-semibold">Robi needs proof</h2>
-            <p className="text-sm text-muted-foreground">
+            <DialogPrimitive.Title className="font-semibold">Robi needs proof</DialogPrimitive.Title>
+            <DialogPrimitive.Description className="text-sm text-muted-foreground">
               Attach a screenshot of your call, email, WhatsApp or meeting with <span className="font-medium text-foreground">{request.entityName}</span>.
               It goes to your team leader for checking.
-            </p>
+            </DialogPrimitive.Description>
           </div>
           <div className={`shrink-0 rounded-lg px-2.5 py-1 font-mono text-lg font-bold tabular-nums ${shown < 120_000 ? 'bg-rose-500/10 text-rose-600' : 'bg-muted'}`} data-testid="proof-timer">
             {minutes}:{String(seconds).padStart(2, '0')}
@@ -299,6 +319,8 @@ export function ProofGate() {
           The CRM stays locked until you send it. You can switch to another browser tab to find the screenshot.
         </p>
       </div>
-    </div>
+      </DialogPrimitive.Content>
+      </DialogPrimitive.Portal>
+    </DialogPrimitive.Root>
   )
 }

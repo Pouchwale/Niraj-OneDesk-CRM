@@ -1,6 +1,7 @@
 import type { CoordinatorAlias } from './types';
 import { demoCompanyStore } from './demo-companies';
 import { getAssignableOwners, getFallbackOwner } from '@/features/auth/AuthContext';
+import { accountIdByPortalName, accountMatchName } from '../../shared/staff-names';
 
 export async function getAliasMap(): Promise<Map<string, string>> {
   const map = new Map<string, string>();
@@ -211,8 +212,10 @@ export function matchCoordinator(
   if (isMissingCoordinator(name)) return null
 
   const candidates = nameCandidates(name)
-  const profiles = roster ?? getAssignableOwners({ includeDisabled: true })
-  const displayName = (id: string) => profiles.find((p) => p.id === id)?.full_name ?? 'coordinator'
+  // Shown under the portal's names, matched by the old ones the files write (shared/staff-names.ts).
+  const shown = roster ?? getAssignableOwners({ includeDisabled: true })
+  const profiles = shown.map((p) => ({ ...p, full_name: accountMatchName(p.id, p.full_name ?? '') }))
+  const displayName = (id: string) => shown.find((p) => p.id === id)?.full_name ?? 'coordinator'
 
   // 1. Configured aliases, normalized on both sides.
   const normalizedAliases = new Map<string, string>()
@@ -232,6 +235,12 @@ export function matchCoordinator(
     }
   }
 
+  // The portal's full name is one person's and nobody else's.
+  const portal = accountIdByPortalName(name)
+  if (portal && shown.some((p) => p.id === portal)) {
+    return { coordinatorId: portal, confidence: 0.98, method: 'profile', reason: `Matches ${displayName(portal)} exactly` }
+  }
+
   // 2. The coordinator profiles themselves - the alias table is often empty.
   for (const candidate of candidates) {
     for (const profile of profiles) {
@@ -240,7 +249,7 @@ export function matchCoordinator(
           coordinatorId: profile.id,
           confidence: 0.98,
           method: 'profile',
-          reason: `Matches ${profile.full_name} exactly`,
+          reason: `Matches ${displayName(profile.id)} exactly`,
         }
       }
     }
@@ -254,7 +263,7 @@ export function matchCoordinator(
         coordinatorId: matches[0].id,
         confidence: 0.92,
         method: 'first-name',
-        reason: `Only ${matches[0].full_name} goes by "${candidate}"`,
+        reason: `Only ${displayName(matches[0].id)} goes by "${candidate}"`,
       }
     }
   }
@@ -279,7 +288,7 @@ export function matchCoordinator(
         coordinatorId: matches[0].id,
         confidence: 0.9,
         method: 'first-name',
-        reason: `Only ${matches[0].full_name} goes by "${leadingToken}"; the rest of "${name.trim()}" is not on record`,
+        reason: `Only ${displayName(matches[0].id)} goes by "${leadingToken}"; the rest of "${name.trim()}" is not on record`,
       }
     }
   }
@@ -295,7 +304,7 @@ export function matchCoordinator(
         coordinatorId: matches[0].id,
         confidence: 0.88,
         method: 'surname',
-        reason: `Only ${matches[0].full_name} has the surname "${candidate}"`,
+        reason: `Only ${displayName(matches[0].id)} has the surname "${candidate}"`,
       }
     }
   }
@@ -323,7 +332,7 @@ export function matchCoordinator(
         coordinatorId: leader.profile.id,
         confidence: Math.min(leader.score, AUTO_ASSIGN_CONFIDENCE - 0.01),
         method: 'fuzzy',
-        reason: `"${name.trim()}" closely resembles ${leader.profile.full_name}`,
+        reason: `"${name.trim()}" closely resembles ${displayName(leader.profile.id)}`,
       }
     }
   }

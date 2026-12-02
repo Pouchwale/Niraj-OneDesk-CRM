@@ -21,7 +21,7 @@ describe('team and team leader scores', () => {
 
   it('averages Payments and Operations for each team, then the two teams', () => {
     const scores = leaderScores(
-      period([entry('a', 'kpi', 40), entry('b', 'kpi', 60), entry('a', 'billing', 100), entry('b', 'billing', 100), entry('c', 'kpi', 20), entry('c', 'billing', 60)]),
+      period([entry('a', 'kpi', 40), entry('b', 'kpi', 60), entry('a', 'service', 100), entry('b', 'service', 100), entry('c', 'kpi', 20), entry('c', 'service', 60)]),
       people
     )
     expect(scores.teams[0]).toEqual({ team: 'Pouchwale', payments: 50, operations: 100, final: 75 })

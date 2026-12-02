@@ -28,20 +28,29 @@ import { ageingTrendRoutes } from './modules/ageing-trend/routes'
 import { createScoreHistoryStore, startScoreLocks } from './modules/score-history/store'
 import { scoreInputs } from './modules/score-history/inputs'
 import { scoreHistoryRoutes } from './modules/score-history/routes'
+import { feedContent } from './modules/score-feed/payload'
+import { createScoreSender } from './modules/score-feed/sender'
+import { keysBetween } from '../src/lib/score-history'
+import { toLocalISODate } from '../src/lib/utils'
 import { createOtifReportsStore } from './modules/otif-reports/store'
 import { otifReportRoutes } from './modules/otif-reports/routes'
 import { presalesRoutes } from './modules/presales/routes'
+import { createStaffNamesSource, startStaffNameReads } from './modules/staff-names/source'
 import { createPoRfdStore, startRfdReads } from './modules/open-jobs/rfd-store'
 import { createOtifCustomerSource } from './modules/service-otif/source'
 import { serviceOtifRoutes } from './modules/service-otif/routes'
 import { createServicePoFile, servicePoRoutes } from './modules/service-po/lookup'
 import { createOpenJobsSource } from './modules/open-jobs/source'
 import { openJobsRoutes } from './modules/open-jobs/routes'
+import { createApiKeys } from './modules/api-keys/keys'
+import { createApiFeeds, startApiFeeds } from './modules/api-keys/feed'
+import { apiKeyAdminRoutes, apiV1Routes } from './modules/api-keys/routes'
 import { startPgMirror, type MirrorStatus } from './modules/pg-mirror/mirror'
 import { createAccountStore, type AccountStore } from './modules/auth/accounts'
 import { createSessionSigner, loadSessionSecret } from './modules/auth/sessions'
 import { requireRole, requireSession } from './modules/auth/middleware'
 import { authRoutes } from './modules/auth/routes'
+import { createPortalSignIn, startPortalReads, type PortalSignIn } from './modules/auth/portal'
 import { createDataStore, type DataStore } from './modules/data/store'
 import { dataRoutes } from './modules/data/routes'
 import { proofRoutes } from './modules/proofs/routes'
@@ -56,12 +65,16 @@ export interface ApiDeps {
   snapshots?: SnapshotStore
   /** The same, for the accounts. */
   accounts?: AccountStore
+  /** A pretend portal, in tests. */
+  portal?: PortalSignIn
   /** The same, for the shared working dataset. */
   data?: DataStore
   /** Save Monday's Overdue day by itself (Weekly KPI). On by default in production. */
   weeklyAutoSave?: boolean
   /** Keep the PostgreSQL copy in step. On by default in production when DATABASE_URL is set. */
   pgMirror?: boolean
+  /** How the API key sender reads /api/v1, in tests (the port is not known there). */
+  apiFeedRead?: (key: string, path: string) => Promise<unknown>
 }
 
 /**
@@ -80,12 +93,22 @@ export function createApiRouter(config: ServerConfig, logger: Logger, deps: ApiD
   // Before the body parser: a preflight carries no body worth reading.
   router.use(cors(config))
 
+  // Staff names as the GPP User Master portal writes them (30 Nov 2026): the saved ones at once, the portal's soon after.
+  const staffNames = createStaffNamesSource({ config: config.masterApi, dir: config.snapshotDir, logger })
+  if (config.masterApi && (deps.weeklyAutoSave ?? config.isProduction)) startStaffNameReads(staffNames)
+
   /*
    * Who is asking. The browser used to decide that for itself — the roster and
    * the session both sat in localStorage — so every route below was open to
    * anyone who could reach the port.
    */
-  const accounts = deps.accounts ?? createAccountStore(config.authDir)
+  // Portal logins for the linked accounts (30 Nov 2026), only where MASTER_SIGN_IN=on.
+  const portal =
+    deps.portal ??
+    (config.portalSignIn && config.masterApi ? createPortalSignIn({ config: config.masterApi, dir: config.authDir, logger }) : undefined)
+  if (portal && !deps.portal && (deps.weeklyAutoSave ?? config.isProduction)) startPortalReads(portal)
+  const accountStore = deps.accounts ?? createAccountStore(config.authDir)
+  const accounts: AccountStore = portal ? { ...accountStore, blocked: portal.isBlocked } : accountStore
   const sessions = createSessionSigner(
     loadSessionSecret(config.authDir, config.sessionSecret),
     config.sessionHours
@@ -184,6 +207,48 @@ export function createApiRouter(config: ServerConfig, logger: Logger, deps: ApiD
     )
   }
   /*
+   * Master API keys (2 Dec 2026): the administrator makes them in the Admin
+   * Panel. The CRM sends each key's app its ticked submodules every ten minutes
+   * (the user: "like score card"), and apps on the office network may also ask
+   * /api/v1. Scores go as the score sender always sent them (1 Dec 2026): every
+   * week, month and year with the weightage, as the Final score page shows them.
+   */
+  const apiKeys = createApiKeys(config.authDir)
+  const apiFeeds = createApiFeeds({
+    keys: apiKeys,
+    dir: config.snapshotDir,
+    logger,
+    read:
+      deps.apiFeedRead ??
+      (async (key, path) => {
+        const res = await fetch(`http://127.0.0.1:${config.port}${API_PREFIX}/v1${path}`, { headers: { 'X-API-Key': key }, signal: AbortSignal.timeout(60_000) })
+        if (!res.ok) throw new Error(`The CRM could not read ${path.split('?')[0]} just now (HTTP ${res.status}).`)
+        return res.json()
+      }),
+    scoreSender: (settings, dir) =>
+      createScoreSender({
+        settings,
+        dir,
+        logger,
+        // Read off the main thread, and no scores go out while the Service score cannot be worked out.
+        prepare: async () => {
+          if (!(await otifCustomers.prepare()) || otifCustomers.get().error) throw new Error('The OTIF Excel file could not be read just now, so no scores were sent.')
+        },
+        source: () => {
+          const roster = accounts.roster()
+          const access = data.snapshot().moduleAccess ?? []
+          const today = toLocalISODate(new Date())
+          const found = (['week', 'month', 'year'] as const)
+            .flatMap((kind) => scoreHistory.periods(kind, keysBetween(kind, scoreHistory.weighting().from, today).length))
+            .map((p) => feedContent(p, roster, access))
+            .filter((x): x is NonNullable<typeof x> => x !== null)
+          return { contents: found.map((x) => x.content), noPlan: [...new Set(found.flatMap((x) => x.noPlan))].sort() }
+        },
+      }),
+  })
+  if (deps.weeklyAutoSave ?? config.isProduction) startApiFeeds(apiFeeds)
+
+  /*
    * The working dataset is mounted first, with a body limit of its own: a day's
    * import arrives as one batch of a few thousand rows, which is megabytes, and
    * every other route should stay on the tight 1mb limit below.
@@ -211,10 +276,11 @@ export function createApiRouter(config: ServerConfig, logger: Logger, deps: ApiD
   router.use('/ai/chat', aiRateLimiter(config))
   // The only routes that answer without a session: signing in, and asking
   // whether this browser already has one.
-  router.use('/auth', authRoutes(accounts, sessions, logger))
+  router.use('/auth', authRoutes(accounts, sessions, logger, portal))
   router.use('/ai', requireSession(accounts, sessions), aiRoutes(ai))
   router.use('/excel', requireSession(accounts, sessions), excelRoutes(excel, logger))
-  router.use('/score-history', requireSession(accounts, sessions), scoreHistoryRoutes(scoreHistory, logger))
+  const scoreHistoryRouter = scoreHistoryRoutes(scoreHistory, logger)
+  router.use('/score-history', requireSession(accounts, sessions), scoreHistoryRouter)
   router.use('/service-otif', requireSession(accounts, sessions), serviceOtifRoutes(otifCustomers))
   // Service form: one PO's details from Service-AutoPO (the sheet itself is never sent).
   const servicePoFile = createServicePoFile(config.servicePoPath, logger)
@@ -233,13 +299,11 @@ export function createApiRouter(config: ServerConfig, logger: Logger, deps: ApiD
   if (config.inventoryApi && (deps.weeklyAutoSave ?? config.isProduction)) {
     startRfdReads(openJobs, (err) => logger.error('open jobs: RFD read failed', { error: err instanceof Error ? err.message : String(err) }))
   }
-  router.use('/open-jobs', requireSession(accounts, sessions), openJobsRoutes(openJobs, () => data.snapshot().moduleAccess))
+  const openJobsRouter = openJobsRoutes(openJobs, () => data.snapshot().moduleAccess)
+  router.use('/open-jobs', requireSession(accounts, sessions), openJobsRouter)
   // Pre Sales Analysis (14 Nov 2026): the server reads the workbook and sends each coordinator only their customers.
   // The Active Payments file's Coordinator decides the owner (21 Nov 2026), then the CRM account, then the Pre-Sales file.
-  router.use(
-    '/presales',
-    requireSession(accounts, sessions),
-    presalesRoutes({
+  const presalesRouter = presalesRoutes({
       excel,
       config: config.excel.presales,
       paymentsConfig: config.excel.companies,
@@ -262,7 +326,11 @@ export function createApiRouter(config: ServerConfig, logger: Logger, deps: ApiD
       snapshotDir: config.snapshotDir,
       logger,
     })
-  )
+  router.use('/presales', requireSession(accounts, sessions), presalesRouter)
+
+  // Master API keys (2 Dec 2026): the administrator makes them; apps on the office network read with them.
+  router.use('/api-keys', requireSession(accounts, sessions), requireRole(), apiKeyAdminRoutes(apiKeys, apiFeeds, logger))
+  router.use('/v1', apiV1Routes({ keys: apiKeys, data, accounts, presales: presalesRouter, openJobs: openJobsRouter, scoreHistory: scoreHistoryRouter, logger }))
 
   router.use(notFoundHandler)
   router.use(errorHandler(logger))

@@ -78,7 +78,8 @@ export function ProofReview() {
           <h3 className="font-semibold leading-tight">Proof checks</h3>
           <p className="text-xs text-muted-foreground">
             Each day Robi asks every coordinator for a screenshot on 2 of their tasks, within 10 minutes of logging
-            the follow-up. Approve or reject what they sent; "Missed" means the 10 minutes ran out.
+            the follow-up. A follow-up with the mode "Other" needs no proof: the check goes to another task that day.
+            Approve or reject what they sent; "Missed" means the 10 minutes ran out.
           </p>
         </div>
       </div>

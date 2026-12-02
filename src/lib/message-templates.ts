@@ -6,6 +6,7 @@ export type TemplateKey =
   | 'overdue_reminder'
   | 'final_notice'
   | 'payment_thanks'
+  | 'account_statement'
 
 export interface MessageContext {
   customerName: string
@@ -151,6 +152,28 @@ Warm regards,
 We have received {{amount}}. Thank you for the prompt payment!
 
 Let me know if you need any documents for your records.`,
+  },
+  // Used by itself when credits cover what would be asked for (1 Dec 2026): it asks for no money.
+  {
+    key: 'account_statement',
+    label: 'Account details (no payment asked)',
+    description: 'The credits cover the amount, so the message asks for no payment.',
+    subject: 'Account details - {{customer_name}}',
+    emailBody: `Dear {{greeting_name}},
+
+Trust you are doing well.
+
+Please find the details of your account with us, including the credits not yet adjusted. Kindly check them against your records and let us know if anything does not match.
+
+[[{{invoice_table}}
+
+]]Thank you for your continued business.
+
+Warm regards,
+{{signature}}`,
+    whatsappBody: `Hello {{greeting_name}}, this is {{coordinator_name}}.
+
+Sharing the details of your account with us, including the credits not yet adjusted. Please check them against your records and let me know if anything does not match. Thank you!`,
   },
 ]
 

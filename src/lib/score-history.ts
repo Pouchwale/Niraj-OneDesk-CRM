@@ -12,8 +12,6 @@
  *   score belongs to the week holding the middle of its two saved days, a
  *   month or year is the average of its weeks.
  * - Quotations: score ÷ customers (the sheet's AVG SCORE), by enquiry date.
- * - Billing Issues: the stepped score from the number of issues as
- *   Responsible Person 1; a year is the average of its months.
  * - Service: from November 2026 (and the week of 31 Oct) by PO, the POs whose
  *   customer was emailed in time ÷ the POs counted (service-po-score.ts);
  *   before that the points formula. A year is the average of its months.
@@ -27,22 +25,20 @@
  * the server bundle can read it.
  */
 
-import { billingIssueScore } from './billing-issues'
 import { conversionsOf, dayFor } from './quotation-stats'
 import { servicePeriodScores, serviceScores, type ServiceScore } from './service-records'
-import type { AttendanceEntry, BillingIssue, Quotation, RobiOffDay, SelfLead, ServiceCustomerTarget, ServiceRecord } from './types'
+import type { AttendanceEntry, Quotation, RobiOffDay, SelfLead, ServiceCustomerTarget, ServiceRecord } from './types'
 import { SERVICE_PO_RULE_FIRST_WEEK, SERVICE_PO_RULE_FROM, type OtifCustomerCounts, type ServicePo } from '../../shared/service-otif'
 import type { PeriodWeighting, WeightingSetting } from './weightage'
 
 export type PeriodKind = 'week' | 'month' | 'year'
-export type ScoreModule = 'robi' | 'kpi' | 'kpi_dispute' | 'quotations' | 'billing' | 'service' | 'self_leads'
+export type ScoreModule = 'robi' | 'kpi' | 'kpi_dispute' | 'quotations' | 'service' | 'self_leads'
 
 export const SCORE_MODULES: { id: ScoreModule; label: string; short: string; hint: string }[] = [
   { id: 'robi', label: 'Robi tasks', short: 'Robi tasks', hint: 'Average of the daily scores: Robi’s tasks done, as the gap from 100% (0% is everything done).' },
   { id: 'kpi', label: 'Overdue Scoring – Regular', short: 'Overdue Scoring – Regular', hint: 'The saved weekly Overdue Scoring score (Regular Overdue tab) as the gap from 100%; a month or year is the average of its weeks.' },
   { id: 'kpi_dispute', label: 'Overdue Scoring – Dispute', short: 'Overdue Scoring – Dispute', hint: 'The weekly Overdue Scoring score (Dispute Overdue tab, customers in dispute) as the gap from 100%; a month or year is the average of its weeks.' },
   { id: 'quotations', label: 'Quotations', short: 'Quotations', hint: 'Average points per customer (Closed + New 100, Closed + Existing 50) as the gap from 100, counted by enquiry date: 85 points shows as -15.' },
-  { id: 'billing', label: 'Billing Issues', short: 'Billing', hint: 'From the number of issues as Responsible Person 1, as the gap from 100: 0 issues → 0, 1 → -50, 2 → -100, 3-5 → -125, 6-10 → -150, more → -200. A year is the average of its months.' },
   { id: 'service', label: 'Service', short: 'Service', hint: 'From 1 Nov 2026: the POs closed that period (OTIF) whose customer was emailed in time, as the gap from 100. Early and On Time: by the PO Closed Date; Delay: before the RFD date (with none, the PO is left out). A year is the average of its months.' },
   { id: 'self_leads', label: 'Self Leads', short: 'Self Leads', hint: 'New leads in a week against the target (3 or more 0%, 1–2 -70%, none -100%, as the administrator sets); a month is the average of its weeks.' },
 ]
@@ -57,7 +53,7 @@ export const SCORE_HISTORY_ROUTE = '/api/score-history'
  * screen writes it less 100: the average of the modules' gaps.
  */
 export const FINAL_HINT =
-  'Minus scoring: every score is its gap from 100, so 0 is full marks and a score of 70 shows as -30. The final score is the average of the module scores that period (Robi’s -25% counts as -25, Billing’s -125 as -125). A module with no score is left out, not counted as -100.'
+  'Minus scoring: every score is its gap from 100, so 0 is full marks and a score of 70 shows as -30. The final score is the average of the module scores that period (Robi’s -25% counts as -25). A module with no score is left out, not counted as -100.'
 
 /** The final score once the administrator has set a ratio (14 Nov 2026). */
 export const FINAL_WEIGHTED_HINT =
@@ -107,7 +103,6 @@ export const DEFAULT_SCORE_GROUPS: ScoreGroupMap = {
   kpi: 'payments',
   kpi_dispute: 'payments',
   quotations: 'operations',
-  billing: 'operations',
   service: 'operations',
   self_leads: 'operations',
 }
@@ -324,6 +319,16 @@ export function markSwitchedOff(periods: readonly PeriodScores[], offOf: (coordi
     }
     return { ...p, entries }
   })
+}
+
+/**
+ * A period without the scores of modules the CRM no longer has. Billing Issues
+ * was removed on 1 Dec 2026 (it was switched off for everyone by then, so it
+ * already counted for nobody); periods locked before that still hold its scores.
+ */
+export function withoutRemovedModules(period: PeriodScores): PeriodScores {
+  const entries = period.entries.filter((e) => SCORE_MODULES.some((m) => m.id === e.module))
+  return entries.length === period.entries.length ? period : { ...period, entries }
 }
 
 /** A Self Leads target as the administrator set it, by dates like the final score ratio (16 Nov 2026). */
@@ -566,7 +571,6 @@ export interface ScoreInputs {
   robiDays: ReadonlyMap<string, RobiDay>
   kpiWeeks: readonly KpiWeek[]
   quotations: readonly Quotation[]
-  billingIssues: readonly BillingIssue[]
   serviceRecords: readonly ServiceRecord[]
   serviceTargets: readonly ServiceCustomerTarget[]
   /** Total Customers from the OTIF file, November 2026 on (shared/service-otif.ts); null when it could not be read. */
@@ -596,7 +600,6 @@ export function earliestDay(inputs: ScoreInputs): string | null {
     const d = dayFor(q, 'enquiry')
     if (d) days.push(d)
   }
-  for (const b of inputs.billingIssues) days.push(b.date)
   for (const s of inputs.serviceRecords) days.push(s.date)
   for (const l of inputs.selfLeads) days.push(l.date)
   const valid = days.filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d)).sort()
@@ -685,23 +688,6 @@ function quotationEntries(inputs: ScoreInputs, start: string, end: string, nameO
       },
     }
   })
-}
-
-/** Billing scores for a week or month: everyone gets a line from the day the log starts (no issues is 100). */
-function billingEntries(inputs: ScoreInputs, start: string, end: string, firstIssue: string | null, nameOf: (id: string) => string): ScoreEntry[] {
-  if (!firstIssue || end < firstIssue) return []
-  const counts = new Map(inputs.coordinators.map((c) => [c.id, 0]))
-  for (const issue of inputs.billingIssues) {
-    if (!issue.responsible_1 || issue.date < start || issue.date > end || !counts.has(issue.responsible_1)) continue
-    counts.set(issue.responsible_1, (counts.get(issue.responsible_1) ?? 0) + 1)
-  }
-  return [...counts.entries()].map(([id, issues]) => ({
-    coordinatorId: id,
-    name: nameOf(id),
-    module: 'billing' as const,
-    score: billingIssueScore(issues),
-    detail: { issues },
-  }))
 }
 
 /** A period's Service scores by PO (30 Nov 2026). */
@@ -832,7 +818,7 @@ function selfLeadEntries(inputs: ScoreInputs, kind: PeriodKind, key: string, tod
   }))
 }
 
-/** A year's monthly scores averaged per coordinator (billing and service), months up to `today` only. */
+/** A year's monthly scores averaged per coordinator (service and self leads), months up to `today` only. */
 function yearOfMonths(entriesFor: (month: string) => ScoreEntry[], year: string, today: string, nameOf: (id: string) => string): ScoreEntry[] {
   const last = today.slice(0, 4) === year ? today.slice(0, 7) : `${year}-12`
   const per = new Map<string, ScoreEntry[]>()
@@ -842,7 +828,7 @@ function yearOfMonths(entriesFor: (month: string) => ScoreEntry[], year: string,
   return [...per.entries()].map(([id, list]) => {
     const scored = list.map((e) => e.score).filter((s): s is number => s !== null)
     const detail: Record<string, number | null> = { months: scored.length }
-    for (const key of ['issues', 'mails', 'points']) {
+    for (const key of ['mails', 'points']) {
       if (list.some((e) => e.detail[key] !== undefined)) detail[key] = list.reduce((a, e) => a + (e.detail[key] ?? 0), 0)
     }
     return { coordinatorId: id, name: nameOf(id), module: list[0].module, score: scored.length ? round(average(scored)!) : null, detail }
@@ -854,7 +840,6 @@ export function computePeriod(inputs: ScoreInputs, kind: PeriodKind, key: string
   const { start, end } = periodRange(kind, key)
   const names = new Map(inputs.coordinators.map((c) => [c.id, c.name]))
   const nameOf = (id: string) => names.get(id) ?? id
-  const firstIssue = inputs.billingIssues.reduce<string | null>((min, b) => (!min || b.date < min ? b.date : min), null)
   const firstService = inputs.serviceRecords.reduce<string | null>((min, r) => (!min || r.date < min ? r.date : min), null)
 
   const entries: ScoreEntry[] = [
@@ -862,9 +847,6 @@ export function computePeriod(inputs: ScoreInputs, kind: PeriodKind, key: string
     ...kpiEntries(inputs, 'regular', start, end, nameOf),
     ...kpiEntries(inputs, 'dispute', start, end, nameOf),
     ...quotationEntries(inputs, start, end, nameOf),
-    ...(kind === 'year'
-      ? yearOfMonths((m) => billingEntries(inputs, periodRange('month', m).start, periodRange('month', m).end, firstIssue, nameOf), key, today, nameOf)
-      : billingEntries(inputs, start, end, firstIssue, nameOf)),
     ...(kind === 'week'
       ? serviceWeekEntries(inputs, start, end, nameOf)
       : kind === 'month'

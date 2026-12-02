@@ -23,6 +23,7 @@ import { Check, Copy, Mail } from 'lucide-react'
 import { toast } from 'sonner'
 
 import { Button } from '@/components/ui/button'
+import { creditsFor, type ActiveCredit } from '@/lib/active-credits'
 import { demoCompanyStore } from '@/lib/demo-companies'
 import {
   copyRich,
@@ -118,10 +119,15 @@ export function mailtoOf(draft: EmailDraft, address: string | null): string {
 }
 
 /** The draft with the customer's invoice table above its sign-off (21 Nov 2026), and that table. */
-export function draftWithTable(draft: EmailDraft, invoices: Parameters<typeof statementForCode>[1]): { body: string; table: string; html: string; email: string | null } {
+export function draftWithTable(
+  draft: EmailDraft,
+  invoices: Parameters<typeof statementForCode>[1],
+  allCredits: readonly ActiveCredit[]
+): { body: string; table: string; html: string; email: string | null } {
   const customer = statementForCode(draft.code, invoices) ?? statementForName(draft.to, invoices)
-  const table = customer ? invoiceTableText(customer) : ''
-  return { body: withInvoiceTable(draft.body, table), table, html: customer ? invoiceTableHtml(customer) : '', email: customer?.lead.email ?? null }
+  const credits = customer ? creditsFor(customer, allCredits) : []
+  const table = customer ? invoiceTableText(customer, credits) : ''
+  return { body: withInvoiceTable(draft.body, table), table, html: customer ? invoiceTableHtml(customer, credits) : '', email: customer?.lead.email ?? null }
 }
 
 export function EmailDraftCard({ draft }: { draft: EmailDraft }) {
@@ -130,7 +136,7 @@ export function EmailDraftCard({ draft }: { draft: EmailDraft }) {
   const [composeUrl, setComposeUrl] = useState<string | null>(null)
   // On by default; a thank-you or a dispatch note may not want it.
   const [includeTable, setIncludeTable] = useState(true)
-  const prepared = draftWithTable(draft, demoCompanyStore.getAllCompanies())
+  const prepared = draftWithTable(draft, demoCompanyStore.getAllCompanies(), demoCompanyStore.getActiveCredits())
   const address = emailRecipients(prepared.email).join(',') || emailAddressOf(draft.to)
   // Gmail unless this person chose another: not every PC has a mail app for a mailto link to open.
   const provider = getEmailProvider()

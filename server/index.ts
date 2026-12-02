@@ -14,6 +14,8 @@ import { ConfigError, loadConfig, preferredPathEnv, type AiConfig, type ServerCo
 import { loadEnvFiles, readEnvFiles, watchEnvFiles } from './env'
 import { createLogger, type Logger } from './logger'
 import { createAiService } from './modules/ai/service'
+import { answerAsThread } from './modules/service-otif/read-worker'
+import { readOtifFile } from './modules/service-otif/source'
 import { BOOK_LABEL, EXCEL_BOOKS } from '../shared/api'
 
 /** Seconds an in-flight request gets to finish before the process gives up. */
@@ -198,4 +200,5 @@ function main(): void {
   })
 }
 
-main()
+// Started as a thread of the server, it only reads the OTIF book (read-worker.ts).
+if (!answerAsThread(readOtifFile)) main()

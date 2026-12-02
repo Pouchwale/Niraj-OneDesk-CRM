@@ -26,16 +26,21 @@ import { useAuth, rowOwner, getCoordinatorDisplayName } from '@/features/auth/Au
 import { OwnerFilter } from '@/components/shared/OwnerFilter'
 import { SetAsideMatches } from '@/components/shared/SetAsideMatches'
 import { OWNER_ALL, OWNER_NOT_IN_CRM, matchesOwner, ownerOptions } from '@/lib/owner'
+import { SalesPersonFilter } from '@/components/shared/SalesPersonFilter'
+import { SALES_PARAM, matchesSalesPerson, salesPersonFinder, salesPersonOptions, withSalesPersons } from '@/lib/sales-person'
+import { getOverduePayments } from '@/lib/overdue-api'
 // The wizard carries the spreadsheet parser; load it the first time someone
 // actually uploads rather than with the page.
 import { CompanyDetailPanel } from './CompanyDetailPanel'
 import { CustomerInvoiceTable } from './CustomerInvoiceTable'
-import type { Company } from '@/lib/types'
+import type { Company, OverduePayment } from '@/lib/types'
 import { isSetAside } from '@/lib/no-followup'
 
 export function CompaniesPage() {
   const { user, canManageTeam } = useAuth()
   const [companies, setCompanies] = useState<Company[]>([])
+  /** Only for the sales person, which the Active Payments sheet does not give. */
+  const [overduePayments, setOverduePayments] = useState<OverduePayment[]>([])
   const [stats, setStats] = useState<CompanyStats | null>(null)
   const [isLoading, setIsLoading] = useState(true)
   const [selectedCompany, setSelectedCompany] = useState<Company | null>(null)
@@ -91,6 +96,11 @@ export function CompaniesPage() {
     setSearchParams(params, { replace: true })
   }
   const ownerOfRow = (company: Company) => rowOwner(company)
+  /** The sales persons ticked, in the URL as well. */
+  const salesKey = JSON.stringify(searchParams.getAll(SALES_PARAM))
+  const salesFilter = useMemo<string[]>(() => JSON.parse(salesKey), [salesKey])
+  const setSalesFilter = (next: string[]) => setSearchParams(withSalesPersons(searchParams, next), { replace: true })
+  const salesPersonFor = useMemo(() => salesPersonFinder(overduePayments), [overduePayments])
   /** "Payment due" window: preset or a range the person defined. */
   const [dueFilter, setDueFilter] = useState<DueFilterPreset | null>(null)
   // The window lives in the URL, so a dashboard card or Robi can open the
@@ -122,11 +132,13 @@ export function CompaniesPage() {
   const fetchData = async () => {
     setIsLoading(true)
     try {
-      const [comps, st, summary] = await Promise.all([
+      const [comps, st, summary, overdue] = await Promise.all([
         getCompanies(),
         getCompanyStats(),
         getFollowupSummaryByCompany(),
+        getOverduePayments(),
       ])
+      setOverduePayments(overdue)
       setCompanies(comps || [])
       setStats(st)
       setFollowupSummary(summary)
@@ -141,7 +153,7 @@ export function CompaniesPage() {
     fetchData()
   }, [])
 
-  /** Every filter but the coordinator's: what the coordinator options count. */
+  /** Every filter but the coordinator's and the sales persons', whose options each count the other's. */
   const beforeOwnerFilter = useMemo(() => {
     return companies
       .filter((company) => {
@@ -189,17 +201,35 @@ export function CompaniesPage() {
   }, [companies, searchQuery, statusFilter, dueFilter, view])
 
   const ownerChoices = useMemo(
-    () => ownerOptions(beforeOwnerFilter, rowOwner, (company) => company.total_amount || 0),
-    [beforeOwnerFilter]
+    () =>
+      ownerOptions(
+        beforeOwnerFilter.filter((company) => matchesSalesPerson(salesPersonFor(company.sap_bp_code), salesFilter)),
+        rowOwner,
+        (company) => company.total_amount || 0
+      ),
+    [beforeOwnerFilter, salesPersonFor, salesFilter]
+  )
+  const salesChoices = useMemo(
+    () =>
+      salesPersonOptions(
+        beforeOwnerFilter.filter((company) => matchesOwner(rowOwner(company), coordinatorFilter)),
+        (company) => salesPersonFor(company.sap_bp_code),
+        (company) => company.total_amount || 0
+      ),
+    [beforeOwnerFilter, salesPersonFor, coordinatorFilter]
   )
 
   // By customer name; the table groups them and sorts its own columns.
   const displayRows = useMemo(
     () =>
       beforeOwnerFilter
-        .filter((company) => matchesOwner(rowOwner(company), coordinatorFilter))
+        .filter(
+          (company) =>
+            matchesOwner(rowOwner(company), coordinatorFilter) &&
+            matchesSalesPerson(salesPersonFor(company.sap_bp_code), salesFilter)
+        )
         .sort((a, b) => a.name.localeCompare(b.name)),
-    [beforeOwnerFilter, coordinatorFilter]
+    [beforeOwnerFilter, coordinatorFilter, salesPersonFor, salesFilter]
   )
   const customerCount = useMemo(() => new Set(displayRows.map(customerKeyOf)).size, [displayRows])
   const attentionCounts = useMemo(() => countByReason(companies, companyAttention), [companies])
@@ -216,7 +246,7 @@ export function CompaniesPage() {
   )
 
   const isNarrowed =
-    view === 'attention' || !!searchQuery || statusFilter !== 'all' || coordinatorFilter !== 'all' || !!dueFilter
+    view === 'attention' || !!searchQuery || statusFilter !== 'all' || coordinatorFilter !== 'all' || !!dueFilter || salesFilter.length > 0
   const shown = useMemo(
     () => (isNarrowed ? companyRowStats(displayRows) : stats),
     [isNarrowed, displayRows, stats]
@@ -337,6 +367,8 @@ export function CompaniesPage() {
                 if (group !== 'regular') return
                 const params = new URLSearchParams(searchParams)
                 params.delete('view')
+                // The summary counts every sales person, so its list does too.
+                params.delete(SALES_PARAM)
                 params.set('owner', ownerId ?? OWNER_NOT_IN_CRM)
                 setSearchParams(params, { replace: true })
               }}
@@ -354,7 +386,7 @@ export function CompaniesPage() {
                 className="pl-9 w-full"
               />
             </div>
-            <div className="flex w-full md:w-auto flex-col sm:flex-row gap-3">
+            <div className="flex w-full md:w-auto flex-col sm:flex-row sm:flex-wrap md:justify-end gap-3">
               <Select value={statusFilter} onValueChange={setStatusFilter}>
                 <SelectTrigger className="w-full sm:w-36">
                   <Filter className="mr-2 h-4 w-4 text-muted-foreground" />
@@ -370,6 +402,14 @@ export function CompaniesPage() {
               </Select>
 
               <DueDaysFilter value={dueFilter} onChange={setDueFilter} userId={user?.id} />
+
+              <SalesPersonFilter
+                value={salesFilter}
+                onChange={setSalesFilter}
+                options={salesChoices}
+                rowNoun="invoice"
+                note={"From the CRM OverDue sheet, by BP code (the last name it gave). Customers never listed there are under \"No sales person\"."}
+              />
 
               <Button
                 variant="outline"
@@ -419,7 +459,7 @@ export function CompaniesPage() {
                 invoices={displayRows}
                 allInvoices={companies}
                 view={view}
-                resetKey={[view, searchQuery, statusFilter, coordinatorFilter, JSON.stringify(dueFilter)].join('|')}
+                resetKey={[view, searchQuery, statusFilter, coordinatorFilter, salesKey, JSON.stringify(dueFilter)].join('|')}
                 search={searchQuery}
                 showOwner
                 followupSummary={followupSummary}

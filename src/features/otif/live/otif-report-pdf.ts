@@ -4,7 +4,7 @@
  * in place of one Saturday-to-Friday week). A4 landscape in the house
  * letterhead style of the Overview report (companies/overview-report-pdf.ts):
  * logo and title, the dates and what places an order in them, the filters and the source file, the four figures, then delay buckets,
- * (with how many customers in each), departments, Relation Managers and the last 8 weeks. Since 28 Nov
+ * (with how many customers in each), departments, Relation Managers and the last 12 weeks. Since 28 Nov
  * 2026 it is kept short: no order-by-order list (the user: "simple and minimal"). Tables repeat their header across pages;
  * every page carries a footer with its number.
  *
@@ -388,7 +388,7 @@ export async function renderOtifPdf(input: OtifReportInput, logo?: string | null
     y = lastY() + 9
   }
 
-  /* ----- Relation Managers and the last 8 weeks ----- */
+  /* ----- Relation Managers and the last 12 weeks ----- */
   y = pair(
     {
       title: 'By Relation Manager',

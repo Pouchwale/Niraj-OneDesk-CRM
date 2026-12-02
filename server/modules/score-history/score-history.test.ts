@@ -31,7 +31,6 @@ const baseInputs = (quotations: Quotation[]): ScoreInputs => ({
   robiDays: new Map(),
   kpiWeeks: [],
   quotations,
-  billingIssues: [],
   serviceRecords: [],
   serviceTargets: [],
   selfLeads: [],
@@ -297,11 +296,11 @@ describe('the route', () => {
       fetch(`http://127.0.0.1:${port}${SCORE_HISTORY_ROUTE}${path}`, { method, headers: { 'Content-Type': 'application/json', cookie }, body: body === undefined ? undefined : JSON.stringify(body) })
     const admin = await signIn('admin', 'Admin@123')
     const { scoreGroups } = (await (await get(admin)).json()) as ScoreHistoryResponse
-    const moved = { ...scoreGroups!, billing: 'payments' }
+    const moved = { ...scoreGroups!, self_leads: 'payments' }
     expect((await send(await signIn('niki', 'Niki@123'), 'PUT', '/groups', { groups: moved })).status).toBe(403)
-    expect((await send(admin, 'PUT', '/groups', { groups: { ...moved, billing: 'x' } })).status).toBe(400)
+    expect((await send(admin, 'PUT', '/groups', { groups: { ...moved, self_leads: 'x' } })).status).toBe(400)
     expect((await send(admin, 'PUT', '/groups', { groups: moved })).status).toBe(200)
-    expect(((await (await get(await signIn('pragati', 'Pragati@123'))).json()) as ScoreHistoryResponse).scoreGroups?.billing).toBe('payments')
+    expect(((await (await get(await signIn('pragati', 'Pragati@123'))).json()) as ScoreHistoryResponse).scoreGroups?.self_leads).toBe('payments')
     expect((await send(admin, 'PUT', '/groups', { groups: scoreGroups })).status).toBe(200)
 
     const made = await send(admin, 'POST', '/person-ratios', { coordinatorIds: ['coord-1', 'coord-2'], group: 'operations', weights: { service: 100 } })

@@ -15,7 +15,7 @@ import { openAccountKeys } from '../../../src/features/assistant/daily-plan'
 import { inBulk } from '../../../src/lib/demo-companies'
 import type { DataStore } from './store'
 import { moduleOn } from '../../../shared/module-access'
-import { accountRefusal, billingIssueRefusal, notificationReadRefusal, staleImportRefusal, flexoDocEntryRefusal, flexoRateSheetRefusal, quotationConfigRefusal, festivalConfigRefusal, moduleAccessRefusal, robiOffDayRefusal, selfLeadRefusal, serviceRecordRefusal, decisionRequestRefusal, isOperation, mayCall, planRefusal, proofRefusal, quotationRefusal } from './operations'
+import { accountRefusal, notificationReadRefusal, staleImportRefusal, flexoDocEntryRefusal, flexoRateSheetRefusal, quotationConfigRefusal, festivalConfigRefusal, moduleAccessRefusal, robiOffDayRefusal, selfLeadRefusal, serviceRecordRefusal, decisionRequestRefusal, isOperation, mayCall, planRefusal, proofRefusal, quotationRefusal } from './operations'
 
 /** A coordinator sees their own accounts; everyone else sees the book. */
 function scopedFor(store: DataStore, role: string, userId: string, team: string | null = null) {
@@ -145,12 +145,6 @@ export function dataRoutes(store: DataStore, logger: Logger): Router {
       if (quote) {
         logger.warn('data: quotation change refused', { method, user: user.id, refusal: quote })
         next(ApiError.forbidden(quote))
-        return
-      }
-      const billing = billingIssueRefusal(user.role, user.id, method, (args ?? []) as unknown[], store.snapshot().billingIssues ?? [])
-      if (billing) {
-        logger.warn('data: billing issue change refused', { method, user: user.id, refusal: billing })
-        next(ApiError.forbidden(billing))
         return
       }
       const service = serviceRecordRefusal(user.role, user.id, method, (args ?? []) as unknown[], store.snapshot().serviceRecords ?? [])

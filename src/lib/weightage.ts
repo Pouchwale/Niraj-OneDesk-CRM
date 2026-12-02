@@ -17,6 +17,7 @@
  * Pure: no React, no storage, relative imports only (the server bundles it).
  */
 
+import { portalCoordinatorName } from '../../shared/staff-names'
 import { finalPart, SCORE_MODULES, type PeriodScores, type ScoreEntry, type ScoreModule } from './score-history'
 
 /** The first day the weightage counts: periods starting on or after it use it (the user: from next week). */
@@ -232,12 +233,12 @@ export function weightedFinalOf(period: Pick<PeriodScores, 'entries'> & { weight
 /** "Performance 40%: Overdue Scoring – Regular -20 × 15%, …" for the tooltip and Excel. */
 export function weightedDetail(f: WeightedFinal, fmt: (value: number) => string): string {
   if (!f.plan) return 'No weightage is set for this person (Admin Panel → Final score weightage).'
-  if (f.plan.capaDeduction) return `${f.plan.name}: 100 less ${f.plan.capaDeduction} for each CAPA assigned; ${f.capas ?? 0} CAPA (the CAPA app is not connected yet).`
+  if (f.plan.capaDeduction) return `${portalCoordinatorName(f.plan.name)}: 100 less ${f.plan.capaDeduction} for each CAPA assigned; ${f.capas ?? 0} CAPA (the CAPA app is not connected yet).`
   const byGroup = f.plan.groups.map((g) => {
     const items = f.parts
       .filter((p) => p.group === g.label)
       .map((p) => `${weightItemLabel(p.item)} ${p.value === null ? (p.item === 'capa' || p.item === 'fms' ? 'not connected yet (0)' : 'no score (0)') : fmt(p.value)} × ${p.share}%`)
     return `${g.label} ${groupShare(g)}%: ${items.join(', ')}`
   })
-  return `${f.plan.name} · ${byGroup.join(' · ')}`
+  return `${portalCoordinatorName(f.plan.name)} · ${byGroup.join(' · ')}`
 }

@@ -6,6 +6,7 @@
  */
 
 import type { OtifLiveRow } from './otif-reports'
+import { portalCoordinatorName } from './staff-names'
 
 export type OtifLiveField =
   | 'poNo'
@@ -189,7 +190,8 @@ export function otifRowOf(row: unknown[], columns: Partial<Record<OtifLiveField,
     customerName: textCell(cell('customerName')),
     openOrderQty: numberCell(cell('openOrderQty')),
     otifScore: otifCell(cell('otifScore')),
-    relationManager: otifRelationManager(textCell(cell('relationManager')), poClosedDate),
+    // Shown under the portal's name; matched to the same account either way (shared/staff-names.ts).
+    relationManager: portalCoordinatorName(otifRelationManager(textCell(cell('relationManager')), poClosedDate)),
     department: departmentCell(cell('department')),
   }
 }

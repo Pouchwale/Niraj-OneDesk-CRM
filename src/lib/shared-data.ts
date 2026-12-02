@@ -56,6 +56,22 @@ let watcher: number | null = null
 /** A look at the server is already under way. */
 let checking = false
 let onTrouble: ((message: string) => void) | null = null
+/** When this copy was last known to match the server: a full read, or a version check that found nothing new. */
+let confirmedAt = 0
+/** How long that stays true: a few missed checks (the tab asleep, the session gone) and it is no longer known. */
+const CURRENT_MS = 30_000
+
+/**
+ * Whether this copy is known to be the server's right now (2 Dec 2026). A screen
+ * left signed out overnight kept yesterday's copy; signed in again, it made and
+ * closed every coordinator's Robi list before the fresh records arrived, so the
+ * afternoon's calls counted as not done and came back as tasks. Robi's lists are
+ * made only when this is true. With no server in play (tests) it is always true.
+ */
+export function dataIsCurrent(now = Date.now()): boolean {
+  if (watcher === null) return true
+  return now - confirmedAt < CURRENT_MS
+}
 
 /** Accounts still owed across the whole book — not only this person's. */
 export function sharedOwedKeys(): Set<string> {
@@ -84,6 +100,7 @@ export async function loadSharedData(): Promise<void> {
   const data = await json<DataResponse>(ROUTES.data)
   version = data.version
   owed = new Set(data.owedKeys)
+  confirmedAt = Date.now()
   demoCompanyStore.replaceAll(data.snapshot)
 }
 
@@ -212,13 +229,18 @@ function watch(): void {
     checking = true
     try {
       const now = await json<{ version: number }>(ROUTES.dataVersion)
-      if (now.version !== version) {
+      if (now.version === version && dataIsCurrent()) {
+        confirmedAt = Date.now()
+      } else {
+        // Behind the server, or not known to match it for a while (asleep, signed out): read it all again.
+        if (now.version !== version) confirmedAt = 0
         // Someone else's change can wait a moment for a person mid-scroll or mid-sentence.
         await whenUserIsQuiet()
         if (watcher !== null && !sending && queue.length === 0) await loadSharedData()
       }
     } catch {
-      // Server down or asleep: keep the screen as it is and try again.
+      // Server down, asleep or the session gone: keep the screen as it is, no longer known to be current, and try again.
+      confirmedAt = 0
     } finally {
       checking = false
     }
@@ -234,8 +256,13 @@ function watch(): void {
 export async function useSharedData(): Promise<void> {
   // The session is re-checked every few minutes and whenever the tab is looked
   // at again; that must not drag the whole book down the wire each time. The
-  // watcher already keeps this copy current.
-  if (watcher !== null) return
+  // watcher already keeps this copy current - unless it is not known to be
+  // (signed in again after the session ran out): then read it all now, before
+  // any screen uses it.
+  if (watcher !== null) {
+    if (!dataIsCurrent()) await loadSharedData()
+    return
+  }
   forwardOpsTo(enqueue)
   await loadSharedData()
   watch()
@@ -249,5 +276,6 @@ export function stopSharedData(): void {
   }
   forwardOpsTo(null)
   version = -1
+  confirmedAt = 0
   owed = new Set()
 }

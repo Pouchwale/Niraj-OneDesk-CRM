@@ -13,13 +13,15 @@ import {
   type SessionResponse,
   type UserDraftRequest,
 } from '../../../shared/auth'
+import { currentStaffNames } from '../../../shared/staff-names'
 import { ApiError } from '../../http/errors'
 import type { Logger } from '../../logger'
 import { AccountError, type AccountStore } from './accounts'
 import { requireRole, requireSession, sessionUser } from './middleware'
+import type { PortalSignIn } from './portal'
 import type { SessionSigner } from './sessions'
 
-/** Guessing limit: attempts per window, per client and username. */
+/** Guessing limit: attempts per window, per client and account (or, for an unknown one, what was typed). */
 const MAX_ATTEMPTS = 8
 const WINDOW_MS = 10 * 60_000
 
@@ -28,11 +30,19 @@ interface Attempts {
   firstAt: number
 }
 
-export function authRoutes(accounts: AccountStore, sessions: SessionSigner, logger: Logger): Router {
+export function authRoutes(accounts: AccountStore, sessions: SessionSigner, logger: Logger, portal?: PortalSignIn): Router {
   const router = Router()
   const attempts = new Map<string, Attempts>()
 
-  const keyOf = (req: Request, username: string) => `${req.ip ?? 'unknown'}|${username.toLowerCase()}`
+  const keyOf = (req: Request, who: string) => `${req.ip ?? 'unknown'}|${who.trim().toLowerCase()}`
+
+  /** The account an ID names: a CRM username or email first, then a linked portal username. */
+  const accountFor = (login: string) => {
+    const own = accounts.findByLogin(login)
+    if (own) return own
+    const linked = portal?.accountIdFor(login)
+    return linked ? accounts.find(linked) : null
+  }
 
   /** How long they must wait, or 0 if they may try. */
   const waitFor = (key: string, now: number): number => {
@@ -58,17 +68,20 @@ export function authRoutes(accounts: AccountStore, sessions: SessionSigner, logg
   const body = (user: ReturnType<AccountStore['find']>): SessionResponse => ({
     user: user!,
     roster: accounts.roster(),
+    staffNames: currentStaffNames(),
   })
 
-  router.post('/login', (req, res, next) => {
-    const { username, password } = (req.body ?? {}) as { username?: string; password?: string }
-    if (!username || !password) {
+  router.post('/login', async (req, res, next) => {
+    const { username, password } = (req.body ?? {}) as { username?: unknown; password?: unknown }
+    if (typeof username !== 'string' || typeof password !== 'string' || !username || !password) {
       next(ApiError.badRequest('Enter your username and password.'))
       return
     }
 
     const now = Date.now()
-    const key = keyOf(req, username)
+    const account = accountFor(username)
+    // One count per account, whichever of its IDs is typed.
+    const key = keyOf(req, account?.id ?? username)
     const wait = waitFor(key, now)
     if (wait > 0) {
       logger.warn('auth: too many attempts', { username, ip: req.ip })
@@ -76,9 +89,17 @@ export function authRoutes(accounts: AccountStore, sessions: SessionSigner, logg
       return
     }
 
-    const user = accounts.verify(username, password)
+    let user = accounts.verify(account?.username ?? username, password)
     if (!user) {
+      // Counted before the portal is asked, so tries sent together cannot slip past the limit.
       countFailure(key, now)
+      // Only a linked account that may sign in ever reaches the portal.
+      if (portal && account && !account.disabled && !portal.isBlocked(account.id) && (await portal.check(account.id, password))) {
+        // As it is now: it may have been switched off or removed while the portal answered.
+        user = accounts.find(account.id)
+      }
+    }
+    if (!user) {
       logger.warn('auth: sign-in refused', { username, ip: req.ip })
       // Deliberately the same wording whichever half was wrong.
       next(ApiError.unauthorized('That username and password do not match an account.'))
@@ -90,6 +111,11 @@ export function authRoutes(accounts: AccountStore, sessions: SessionSigner, logg
     if (user.disabled) {
       logger.warn('auth: disabled account refused', { user: user.id })
       next(ApiError.forbidden('This account is disabled. Ask the administrator.'))
+      return
+    }
+    if (accounts.blocked?.(user.id)) {
+      logger.warn('auth: account suspended in the portal refused', { user: user.id })
+      next(ApiError.forbidden('This account is suspended in the GPP portal. Ask the administrator.'))
       return
     }
     res.cookie(SESSION_COOKIE, sessions.sign(user.id), {

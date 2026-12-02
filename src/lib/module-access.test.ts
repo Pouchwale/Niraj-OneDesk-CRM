@@ -10,7 +10,7 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import { demoCompanyStore } from '@/lib/demo-companies'
 import { finalScoreOf, markSwitchedOff, type PeriodScores } from '@/lib/score-history'
 import { moduleAccessRefusal, mayCall } from '../../server/modules/data/operations'
-import { cleanModulesOff, moduleOfPath, moduleOn, scoreModulesOff } from '../../shared/module-access'
+import { cleanModulesOff, moduleOfPath, moduleOn, modulesOff, scoreModulesOff, type ModuleAccess } from '../../shared/module-access'
 
 beforeEach(() => {
   demoCompanyStore.replaceAll({ ...demoCompanyStore.getSnapshot(), moduleAccess: [] })
@@ -65,6 +65,17 @@ describe('the switches', () => {
     expect(scoreModulesOff([{ coordinatorId: 'coord-1', off: ['quotation_sheet'], by: '', at: '' }], 'coord-1').size).toBe(0)
   })
 
+  it('ignores a saved switch for Billing Issues, removed on 1 Dec 2026', () => {
+    const access = [
+      { coordinatorId: 'coord-1', off: ['billing_issues'], by: 'admin-0', at: '' },
+      { coordinatorId: 'coord-2', off: ['rfd', 'billing_issues'], by: 'admin-0', at: '' },
+    ] as unknown as ModuleAccess[]
+    expect(modulesOff(access, 'coord-1').size).toBe(0)
+    expect([...modulesOff(access, 'coord-2')]).toEqual(['rfd'])
+    expect(scoreModulesOff(access, 'coord-1').size).toBe(0)
+    expect(moduleOfPath('/billing-issues')).toBeNull()
+  })
+
   it('lets only the administrator change them', () => {
     expect(moduleAccessRefusal('admin', 'setModuleAccess')).toBeNull()
     expect(moduleAccessRefusal('team_leader', 'setModuleAccess')).toMatch(/administrator/)
@@ -74,9 +85,9 @@ describe('the switches', () => {
 })
 
 describe('the final score with a module switched off', () => {
-  const weights = { robi: 10, kpi: 25, kpi_dispute: 10, quotations: 15, billing: 10, service: 20, self_leads: 10 }
+  const weights = { robi: 10, kpi: 25, kpi_dispute: 10, quotations: 25, service: 20, self_leads: 10 }
   // Every module at full marks except Service, which has no score.
-  const full = (['robi', 'kpi', 'kpi_dispute', 'quotations', 'billing', 'self_leads'] as const).map((module) => ({
+  const full = (['robi', 'kpi', 'kpi_dispute', 'quotations', 'self_leads'] as const).map((module) => ({
     module,
     // Robi's score is its gap from 100, so 0 is full marks.
     score: module === 'robi' ? 0 : 100,
@@ -93,7 +104,7 @@ describe('the final score with a module switched off', () => {
   })
 
   it('leaves it out of the plain average too, even when it has a score', () => {
-    expect(finalScoreOf([{ module: 'billing', score: 100 }, { module: 'quotations', score: 40, na: true }]).score).toBe(100)
+    expect(finalScoreOf([{ module: 'self_leads', score: 100 }, { module: 'quotations', score: 40, na: true }]).score).toBe(100)
   })
 
   it('marks every period, locked ones too, adding N/A where the module had no score', () => {

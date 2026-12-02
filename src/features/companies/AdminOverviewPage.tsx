@@ -397,7 +397,7 @@ export function AdminOverviewPage() {
                     className="transition-colors duration-200 hover:bg-muted/30"
                   >
                     <TableCell>
-                      <div className="truncate font-medium text-foreground" title={stat.name}>{stat.name}</div>
+                      <div className="break-words font-medium text-foreground" title={stat.name}>{stat.name}</div>
                       <div className="truncate text-xs text-muted-foreground">
                         Last follow-up {stat.lastFollowupDate ? formatRelativeDate(stat.lastFollowupDate) : '—'}
                       </div>

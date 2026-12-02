@@ -28,12 +28,12 @@ describe('Final score page in minus scoring', () => {
     expect(formatScore('quotations', 62.45)).toBe('-37.5')
     expect(formatScore('quotations', 150)).toBe('+50.0')
     expect(formatScore('quotations', 100)).toBe('0.0')
-    expect(formatScore('billing', 100)).toBe('0')
-    expect(formatScore('billing', 50)).toBe('-50')
-    expect(formatScore('billing', 0)).toBe('-100')
-    expect(formatScore('billing', -25)).toBe('-125')
-    expect(formatScore('billing', -100)).toBe('-200')
-    expect(formatScore('billing', 62.5)).toBe('-37.5')
+    expect(formatScore('service', 100)).toBe('0')
+    expect(formatScore('service', 50)).toBe('-50')
+    expect(formatScore('service', 0)).toBe('-100')
+    expect(formatScore('service', -25)).toBe('-125')
+    expect(formatScore('service', -100)).toBe('-200')
+    expect(formatScore('service', 62.5)).toBe('-37.5')
     expect(formatScore('service', 99)).toBe('-1')
     expect(formatScore('service', 70)).toBe('-30')
     expect(formatScore('self_leads', 40)).toBe('-60%')
@@ -60,7 +60,7 @@ describe('Final score page in minus scoring', () => {
 
   it('writes every other module exactly 100 less than before', () => {
     for (const v of sweep) {
-      for (const m of ['quotations', 'billing', 'service'] as const) expect(formatScore(m, v)).toBe(lessHundred(oldFormatScore(m, v)))
+      for (const m of ['quotations', 'service'] as const) expect(formatScore(m, v)).toBe(lessHundred(oldFormatScore(m, v)))
     }
     for (const v of twoDecimals) expect(formatScore('self_leads', v)).toBe(lessHundred(oldFormatScore('self_leads', v)))
   })
@@ -77,15 +77,14 @@ describe('Final score page in minus scoring', () => {
       { module: 'robi' as const, score: -25 },
       { module: 'kpi' as const, score: 85.5 },
       { module: 'quotations' as const, score: 62.5 },
-      { module: 'billing' as const, score: -25 },
       { module: 'service' as const, score: 99 },
       { module: 'self_leads' as const, score: 40 },
     ]
     const final = finalScoreOf(entries)
-    // Worked out of 100 as before: (75 + 85.5 + 62.5 - 25 + 99 + 40) / 6 = 56.1666… → 56.2.
-    expect(final.score).toBe(56.2)
-    expect(formatFinal(final.score)).toBe('-43.8')
-    // The parts in minus scoring: -25, -14.5, -37.5, -125, -1, -60; their average is -43.8333… → -43.8.
-    expect(final.parts.map((p) => formatPart(p.value))).toEqual(['-25', '-14.5', '-37.5', '-125', '-1', '-60'])
+    // Worked out of 100 as before: (75 + 85.5 + 62.5 + 99 + 40) / 5 = 72.4.
+    expect(final.score).toBe(72.4)
+    expect(formatFinal(final.score)).toBe('-27.6')
+    // The parts in minus scoring: -25, -14.5, -37.5, -1, -60; their average is -27.6.
+    expect(final.parts.map((p) => formatPart(p.value))).toEqual(['-25', '-14.5', '-37.5', '-1', '-60'])
   })
 })

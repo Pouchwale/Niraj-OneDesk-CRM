@@ -14,7 +14,6 @@ export type AppModuleId =
   | 'rfd'
   | 'quotations'
   | 'pre_sales'
-  | 'billing_issues'
   | 'service'
   | 'self_leads'
   | 'robi_tasks'
@@ -32,7 +31,6 @@ export const APP_MODULES: readonly { id: AppModuleId; label: string; route: stri
   { id: 'rfd', label: 'Ready for Dispatch', route: '/rfd', scores: [] },
   { id: 'quotations', label: 'Quotation Follow-up', route: '/quotations', scores: ['quotations'] },
   { id: 'pre_sales', label: 'Pre Sales Analysis', route: '/pre-sales', scores: [] },
-  { id: 'billing_issues', label: 'Billing Issues', route: '/billing-issues', scores: ['billing'] },
   { id: 'service', label: 'Service', route: '/service', scores: ['service'] },
   { id: 'self_leads', label: 'Self Leads', route: '/self-leads', scores: ['self_leads'] },
   { id: 'robi_tasks', label: 'Robi tasks', route: null, scores: ['robi'] },
@@ -52,10 +50,10 @@ export interface ModuleAccess {
   at: string
 }
 
-/** The modules switched off for a coordinator. */
+/** The modules switched off for a coordinator. A saved switch may still name a module the CRM no longer has (Billing Issues). */
 export function modulesOff(access: readonly ModuleAccess[] | null | undefined, coordinatorId: string | null | undefined): Set<AppModuleId> {
   if (!coordinatorId) return new Set()
-  return new Set(access?.find((a) => a.coordinatorId === coordinatorId)?.off ?? [])
+  return new Set(cleanModulesOff(access?.find((a) => a.coordinatorId === coordinatorId)?.off))
 }
 
 /** The team-default modules switched on for a coordinator outside that team. */

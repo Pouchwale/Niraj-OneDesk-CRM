@@ -11,6 +11,9 @@
 
 import { demoCompanyStore } from './demo-companies'
 import { whenSaved } from './shared-data'
+import { applyRfdDecision, isRfdDecision, markFor, rfdMarkKindOf } from './decision-apply'
+
+export { applyRfdDecision, isRfdDecision, rfdMarkKindOf }
 import type { DecisionRequest, RfdDecisionKind, RfdMark, RfdMarkKind, RfdRow } from './types'
 
 export const RFD_MARK_LABEL: Record<RfdMarkKind, string> = {
@@ -22,8 +25,6 @@ export const RFD_MARK_LABEL: Record<RfdMarkKind, string> = {
 export const RFD_MARK_KINDS: RfdMarkKind[] = ['no_physical_qty', 'dispute', 'destroy']
 
 export const rfdDecisionKind = (kind: RfdMarkKind): RfdDecisionKind => `rfd_${kind}` as RfdDecisionKind
-export const isRfdDecision = (r: Pick<DecisionRequest, 'kind'>): r is DecisionRequest & { kind: RfdDecisionKind } => r.kind.startsWith('rfd_')
-export const rfdMarkKindOf = (kind: RfdDecisionKind): RfdMarkKind => kind.slice(4) as RfdMarkKind
 
 /** The lines still to work on: everything not set aside. */
 export function openRfdRows<T extends Pick<RfdRow, 'id'>>(rows: readonly T[], marks: readonly Pick<RfdMark, 'lineId'>[] = demoCompanyStore.rfdMarks): T[] {
@@ -38,24 +39,6 @@ export function rfdMarkOf(lineId: string): RfdMark | undefined {
 
 export function pendingRfdRequest(lineId: string): DecisionRequest | undefined {
   return demoCompanyStore.decisionRequests.find((r) => r.status === 'pending' && isRfdDecision(r) && r.rfdLineId === lineId)
-}
-
-function markFor(line: RfdRow, kind: RfdMarkKind, note: string, by: string, approvedBy: string | null): RfdMark {
-  return {
-    lineId: line.id,
-    kind,
-    note: note.trim(),
-    by,
-    at: new Date().toISOString(),
-    approvedBy,
-    customer_name: line.customer_name,
-    bp_code: line.bp_code,
-    sales_order: line.sales_order,
-    item_code: line.item_code,
-    item_name: line.item_name,
-    pending_value: line.pending_value,
-    coordinator_id: line.assigned_coordinator_id,
-  }
 }
 
 /** The team leader or administrator: marked at once, in their name. */
@@ -81,21 +64,6 @@ export async function requestRfdMark(line: RfdRow, kind: RfdMarkKind, note: stri
     rfdLineId: line.id,
   })
   await whenSaved()
-}
-
-/** Approving a coordinator's request: the mark in their name with their reason, and who approved it. */
-export function applyRfdDecision(request: DecisionRequest, approverId: string): void {
-  if (!isRfdDecision(request) || !request.rfdLineId) return
-  const line = demoCompanyStore.rfdRows.find((r) => r.id === request.rfdLineId)
-  const kind = rfdMarkKindOf(request.kind)
-  const mark: RfdMark = line
-    ? markFor(line, kind, request.reason, request.requestedBy, approverId)
-    : {
-        lineId: request.rfdLineId, kind, note: request.reason, by: request.requestedBy, at: new Date().toISOString(), approvedBy: approverId,
-        customer_name: request.name, bp_code: request.bpCode, sales_order: null, item_code: null, item_name: null,
-        pending_value: request.amount, coordinator_id: request.requestedBy,
-      }
-  demoCompanyStore.setRfdMark(mark)
 }
 
 /** The team leader or administrator puts the line back into the list. */

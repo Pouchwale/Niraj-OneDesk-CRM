@@ -27,6 +27,7 @@ import { getCoordinatorDisplayName, useAuth } from '@/features/auth/AuthContext'
 import { analysePresales, defaultMonths, FOLLOWUP_HOLD_DAYS, monthName, monthWindows, windowLabel, type CustomerPreSales, type ItemState } from '@/lib/presales'
 import { cn, formatDate, todayISO } from '@/lib/utils'
 import { PRESALES_MODES, PRESALES_RESPONSES, type PresalesFollowup, type PresalesMode, type PresalesResponse, type PresalesResponseId } from '../../../shared/presales'
+import { portalCoordinatorName } from '../../../shared/staff-names'
 import { getPresales, getPresalesStatus, logPresalesFollowup } from './presales-api'
 
 const ALL = '__all'
@@ -288,7 +289,7 @@ export function PreSalesPage() {
                                   as per Pre-Sales file (no current coordinator in Active Payments)
                                 </span>
                               )}
-                              {!c.coordinatorId && c.fileCoordinator && <span className="block text-[11px] text-muted-foreground">file names: {c.fileCoordinator} (not a CRM coordinator)</span>}
+                              {!c.coordinatorId && c.fileCoordinator && <span className="block text-[11px] text-muted-foreground">file names: {portalCoordinatorName(c.fileCoordinator)} (not a CRM coordinator)</span>}
                             </td>
                           )}
                           <td className="px-3 py-2.5">

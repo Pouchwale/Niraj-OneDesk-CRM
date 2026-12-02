@@ -13,7 +13,7 @@
 import { readFileSync, writeFileSync } from 'node:fs'
 import XLSX from 'xlsx'
 
-import { resolveResponsible, type BillingPerson } from '../src/lib/billing-issues'
+import { resolveResponsible, type NamedPerson } from '../src/lib/match-person'
 import { serviceRecordsFromSheet, serviceRowScore } from '../src/lib/service-records'
 import type { ServiceCustomerTarget, ServiceRecord } from '../src/lib/types'
 
@@ -34,7 +34,7 @@ const rows = grid.map((r) => Object.fromEntries(COLUMNS.map((c, i) => [c, r[i]])
 
 const usersFile = JSON.parse(readFileSync(usersPath, 'utf8'))
 const users: { id: string; full_name: string; role: string }[] = Array.isArray(usersFile) ? usersFile : usersFile.users ?? usersFile.accounts ?? []
-const people: BillingPerson[] = users.filter((u) => u.role === 'coordinator').map((u) => ({ id: u.id, full_name: u.full_name }))
+const people: NamedPerson[] = users.filter((u) => u.role === 'coordinator').map((u) => ({ id: u.id, full_name: u.full_name }))
 
 const now = new Date()
 const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`

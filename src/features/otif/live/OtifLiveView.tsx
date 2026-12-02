@@ -7,7 +7,7 @@
  * later (Saved reports; only the administrator deletes one). Pick the dates
  * and the date that places an order in them (PO Closed Date by default, or PO
  * Due Date or SO Date); the page shows the OTIF score, the delay buckets, the
- * departments, each Relation Manager, the last 8 weeks and the orders with the
+ * departments, each Relation Manager, the last 12 weeks and the orders with the
  * team's fields. OTIF % is the same sum as for an uploaded report: orders the
  * sheet marks OTIF Score YES ÷ all orders. Nothing is imported into the records.
  */
@@ -220,9 +220,12 @@ function saveRange(range: { from: string; to: string }): void {
   }
 }
 
-/** How many Saturday-to-Friday weeks the dates touch (for a saved report's trend), at most 8. */
+/** How many weeks the trend card shows (8 until 2 Dec 2026, when the user asked for the past 12). */
+const TREND_WEEKS = 12
+
+/** How many Saturday-to-Friday weeks the dates touch (for a saved report's trend), at most TREND_WEEKS. */
 const weeksTouched = (from: string, to: string) =>
-  Math.min(8, Math.round((Date.parse(`${weekStartOf(to)}T00:00:00Z`) - Date.parse(`${weekStartOf(from)}T00:00:00Z`)) / (7 * 86_400_000)) + 1)
+  Math.min(TREND_WEEKS, Math.round((Date.parse(`${weekStartOf(to)}T00:00:00Z`) - Date.parse(`${weekStartOf(from)}T00:00:00Z`)) / (7 * 86_400_000)) + 1)
 
 /**
  * One date box. It holds what is being typed itself: the browser reports a day
@@ -320,7 +323,7 @@ export function OtifLiveView({ sourceSwitch }: { sourceSwitch?: ReactNode }) {
   // The weeks up to the To date. The trend follows the department and person chosen (not the delay filter, which
   // would make every week 100% or 0%). A saved report only holds its own dates, so it shows only the weeks they touch.
   const trend = useMemo(
-    () => (validRange ? weeklyTrend(filterRows(rows, { ...filters, bucket: null }), useBasis, weekStartOf(to), opened ? weeksTouched(from, to) : 8) : []),
+    () => (validRange ? weeklyTrend(filterRows(rows, { ...filters, bucket: null }), useBasis, weekStartOf(to), opened ? weeksTouched(from, to) : TREND_WEEKS) : []),
     [rows, filters, useBasis, from, to, validRange, opened]
   )
   const latest = useMemo(() => (opened ? null : latestWeekWithRows(rows, useBasis, today)), [rows, useBasis, today, opened])

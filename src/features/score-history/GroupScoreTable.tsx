@@ -21,7 +21,7 @@ const WARN = 'text-amber-600 dark:text-amber-400'
 const BAD = 'text-rose-600 dark:text-rose-400'
 const TH = 'px-2 py-2 text-right text-[11px] font-medium xl:text-xs'
 const TD = 'px-2 py-2 text-right text-[13px] tabular-nums xl:text-sm'
-const NAME_TD = 'truncate px-3 py-2 text-left text-[13px] font-medium xl:text-sm'
+const NAME_TD = 'break-words px-3 py-2 text-left text-[13px] font-medium xl:text-sm'
 const FINAL_COL = 'border-l border-border/60 bg-primary/5 font-semibold'
 /** An opened group's item columns: tinted so they read as inside the group. */
 const ITEM_COL = 'bg-muted/40'

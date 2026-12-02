@@ -2,9 +2,9 @@
  * How the Final score page writes a score, in minus scoring (7 Nov 2026): every
  * score is its gap from 100, so full marks reads 0 (src/lib/minus-score.ts).
  * Robi's day scores and the Weekly KPI were already kept that way and read as
- * before; the other modules' scores, kept out of 100 (Billing from 100 down to
- * -100), and the final score are written less 100. Each figure is rounded
- * exactly as it was before, so it reads exactly 100 less than it used to.
+ * before; the other modules' scores, kept out of 100, and the final score are
+ * written less 100. Each figure is rounded exactly as it was before, so it
+ * reads exactly 100 less than it used to.
  */
 
 import { scoreLabel } from '@/features/assistant/scores'
@@ -12,7 +12,7 @@ import { kpiGap } from '@/features/snapshots/transform'
 import { minusExact, minusFixed, minusOneDecimal } from '@/lib/minus-score'
 import type { ScoreModule } from '@/lib/score-history'
 
-/** A module's score as the page writes it: "-25%" (Robi), "-14.5%" (KPI), "-37.5" (Quotations), "-125" (Billing), "-60%" (Self Leads). */
+/** A module's score as the page writes it: "-25%" (Robi), "-14.5%" (KPI), "-37.5" (Quotations), "-60%" (Self Leads). */
 export function formatScore(module: ScoreModule, score: number | null | undefined): string {
   if (score === null || score === undefined) return '—'
   // Halves away from zero, as Robi's weekly average rounds.

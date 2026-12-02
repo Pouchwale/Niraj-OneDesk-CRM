@@ -28,10 +28,13 @@ import {
   type CoordinatorProfile,
 } from '@/lib/coordinator-aliases'
 import { formatCurrency, formatDate, todayISO } from '@/lib/utils'
+import { accountMatchName } from '../../../shared/staff-names'
 import { sentMessages } from '@/lib/reminders'
 import type { AssistantTask } from './types'
 import { DAY_MS } from '@/lib/constants'
 import { normalizeBpCode, sameBpCode } from '@/lib/bp-code'
+import { creditsFor, customerReminderAmount, sapFigures, type ActiveCredit } from '@/lib/active-credits'
+import { statementForCode } from '@/lib/customer-statement'
 import {
   bookForCoordinator,
   buildReceivablesBook,
@@ -46,6 +49,8 @@ export interface SystemSnapshot {
   today?: string
   companies: Company[]
   overduePayments: OverduePayment[]
+  /** Active Payments credits, only for the amounts in a customer's email. */
+  activeCredits?: ActiveCredit[]
   followups: Followup[]
   commitments: Commitment[]
   coordinators: CoordinatorProfile[]
@@ -817,7 +822,9 @@ function answerRemind(
     if (target) {
       recipients = [target]
       audience = target.full_name
-      addressedAs = [target.full_name, ...target.full_name.split(/\s+/)]
+      // "Tell Diya…": people still use the old name.
+      const known = accountMatchName(target.id, target.full_name)
+      addressedAs = [...new Set([target.full_name, known, ...target.full_name.split(/\s+/), ...known.split(/\s+/)])]
     }
   }
 
@@ -1145,6 +1152,11 @@ export interface AiContext {
     /** For a customer email (16 Nov 2026): who to write to, and what is open. */
     contactPerson?: string | null
     email?: string | null
+    /**
+     * Only for a customer with credits: what their email must say, the same as
+     * the table in it (1 Dec 2026). `outstanding` above stays as it was.
+     */
+    emailAmounts?: { outstanding: string; overdue: string; creditsTakenOff: string; askForPayment: boolean }
     openInvoices?: { invoiceNo: string | null; amount: string; invoiceDate: string | null; dueDate: string | null; daysPastDue: number | null }[]
     ageing?: { '0-30': string; '31-60': string; '61-90': string; '91-120': string; '121+': string } | null
   }
@@ -1372,6 +1384,17 @@ export function buildAiContext(question: string, snapshot: SystemSnapshot): AiCo
     const email = invoices.find((c) => c.email)?.email ?? customer.company?.email ?? null
     const row = customer.overdue[0]
     const days = (due: string | null | undefined) => (due ? Math.round((Date.parse(`${today}T00:00:00Z`) - Date.parse(`${due.slice(0, 10)}T00:00:00Z`)) / 86_400_000) : null)
+    const statement = statementForCode(customer.bpCode, scope.companies, today)
+    const credits = statement ? creditsFor(statement, snapshot.activeCredits ?? []) : []
+    if (statement && credits.length > 0) {
+      const sap = sapFigures(statement, credits)
+      context.customer.emailAmounts = {
+        outstanding: formatCurrency(sap.outstanding),
+        overdue: formatCurrency(sap.overdue),
+        creditsTakenOff: formatCurrency(-sap.totals.credits),
+        askForPayment: customerReminderAmount(statement, credits) > 0,
+      }
+    }
     context.customer.contactPerson = contact
     context.customer.email = email
     context.customer.openInvoices = invoices.slice(0, CONTEXT_INVOICES).map((c) => ({

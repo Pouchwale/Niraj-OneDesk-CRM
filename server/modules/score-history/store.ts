@@ -33,6 +33,7 @@ import {
   personGroupWeightsOf,
   personWeightsOf,
   SCORE_GROUPS,
+  withoutRemovedModules,
   type PersonRatio,
   type ScoreGroup,
   type ScoreGroupMap,
@@ -231,7 +232,7 @@ export function createScoreHistoryStore(
         : recentKeys(kind, today, Math.max(1, Math.min(count, 156)))
     return keys.map((key) => {
       const locked = file.periods[periodId(kind, key)]
-      if (locked) return locked
+      if (locked) return withoutRemovedModules(locked)
       // Still open, or ended within the grace days: worked out live.
       return { ...computePeriod(cachedInputs(), kind, key, today), lockedAt: null, lockedBy: null, ...ratioPart(file, periodRange(kind, key).start, people) }
     })

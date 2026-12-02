@@ -22,6 +22,8 @@ export interface AddFollowUpFormProps {
   editingFollowup?: Followup // if provided, editing mode
   /** Given, this is one follow-up for the whole customer, with their figures on top. */
   customer?: CustomerAccount | null
+  /** RFD only: a follow-up there may go without a next date, and the customer then rests a few days. */
+  nextDateOptional?: boolean
   onSaved: () => void
   onCancel: () => void
 }
@@ -41,6 +43,7 @@ export function AddFollowUpForm({
   companyTotalAmount,
   editingFollowup,
   customer,
+  nextDateOptional,
   onSaved,
   onCancel,
 }: AddFollowUpFormProps) {
@@ -83,6 +86,11 @@ export function AddFollowUpForm({
     e.preventDefault()
     if (!notes) {
       toast.error('Notes are required')
+      return
+    }
+    // Required in payments since 30 Nov 2026, also when an older follow-up without one is edited.
+    if (!nextDateOptional && !nextReminderDate) {
+      toast.error('Next follow-up date is required')
       return
     }
 
@@ -243,11 +251,13 @@ export function AddFollowUpForm({
           </div>
 
           <div className="space-y-2">
-            <Label>Next Follow-Up Reminder</Label>
+            <Label htmlFor="next-follow-up-date">Next Follow-Up Date{!nextDateOptional && <span className="text-destructive"> *</span>}</Label>
             <Input
+              id="next-follow-up-date"
               type="date"
               value={nextReminderDate}
               onChange={(e) => setNextReminderDate(e.target.value)}
+              required={!nextDateOptional}
               className="bg-background/50"
             />
           </div>

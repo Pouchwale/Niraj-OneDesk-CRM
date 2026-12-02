@@ -45,6 +45,8 @@ interface FollowUpTimelineProps {
   customerInvoices?: { id: string; invoice_no?: string | null }[]
   /** Opened with the Follow-up button: the form is open and in view. */
   startAdding?: boolean
+  /** RFD only: a follow-up may go without a next date. */
+  nextDateOptional?: boolean
 }
 
 
@@ -56,7 +58,7 @@ const modeIcons: Record<FollowupMode, React.ReactNode> = {
   other: <FileText className="w-4 h-4" />
 }
 
-export function FollowUpTimeline({ company, onCompanyChanged, entityId, entityType = 'company', coordinatorId, isAdmin, companyTotalAmount, onFollowupSaved, refreshKey = 0, decisions, customer, customerInvoices, startAdding }: FollowUpTimelineProps) {
+export function FollowUpTimeline({ company, onCompanyChanged, entityId, entityType = 'company', coordinatorId, isAdmin, companyTotalAmount, onFollowupSaved, refreshKey = 0, decisions, customer, customerInvoices, startAdding, nextDateOptional }: FollowUpTimelineProps) {
   const [followups, setFollowups] = useState<Followup[]>([])
   const [loading, setLoading] = useState(true)
   const [isAdding, setIsAdding] = useState(Boolean(startAdding && coordinatorId))
@@ -140,6 +142,7 @@ export function FollowUpTimeline({ company, onCompanyChanged, entityId, entityTy
             companyTotalAmount={companyTotalAmount}
             customer={customer}
             onSaved={handleSaved}
+            nextDateOptional={nextDateOptional}
             onCancel={() => setIsAdding(false)}
           />
         </motion.div>
@@ -169,6 +172,7 @@ export function FollowUpTimeline({ company, onCompanyChanged, entityId, entityTy
                       editingFollowup={followup}
                       customer={followup.customer_wide ? customer : null}
                       onSaved={handleSaved}
+                      nextDateOptional={nextDateOptional}
                       onCancel={() => setEditingId(null)}
                     />
                   </div>

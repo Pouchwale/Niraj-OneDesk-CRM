@@ -11,6 +11,7 @@ import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { MIN_PASSWORD_LENGTH, type AuthRole, type AuthUser, type UserDraftRequest } from '../../../shared/auth'
 import { SEED_PROFILES } from '../../../shared/roster'
+import { accountDisplayName } from '../../../shared/staff-names'
 import { hashPassword, verifyPassword } from './hash'
 import { FALLBACK_PASSWORD, INITIAL_PASSWORDS } from './seed'
 
@@ -28,6 +29,10 @@ export interface AccountStore {
   /** Everyone, without any password material. */
   roster(): AuthUser[]
   find(id: string): AuthUser | null
+  /** The account a username or email names. Checks no password. */
+  findByLogin(login: string): AuthUser | null
+  /** Suspended in the portal: cannot sign in, but stays in the team's lists and scores, unlike `disabled`. */
+  blocked?(id: string): boolean
   /** The account these credentials name, or null. Never says which half was wrong. */
   verify(username: string, password: string): AuthUser | null
   create(draft: UserDraftRequest): AuthUser
@@ -38,7 +43,8 @@ export interface AccountStore {
   setDisabled(id: string, disabled: boolean, actingUserId: string): AuthUser
 }
 
-const publicView = ({ passwordHash: _hash, ...user }: StoredAccount): AuthUser => user
+/** Without the password, and under the portal's name (30 Nov 2026); the account file itself keeps what was typed. */
+const publicView = ({ passwordHash: _hash, ...user }: StoredAccount): AuthUser => ({ ...user, full_name: accountDisplayName(user.id, user.full_name) })
 
 function cleanText(value: unknown, what: string, max = 120): string {
   const text = typeof value === 'string' ? value.trim() : ''
@@ -95,6 +101,10 @@ export function createAccountStore(dir: string, options: { now?: () => Date } = 
 
   const save = () => persist(accounts)
   const byId = (id: string) => accounts.find((account) => account.id === id)
+  const byLogin = (typed: string) => {
+    const login = String(typed ?? '').trim().toLowerCase()
+    return accounts.find((a) => a.username.toLowerCase() === login || a.email.toLowerCase() === login)
+  }
 
   const taken = (field: 'username' | 'email', value: string, exceptId?: string) =>
     accounts.some((a) => a[field].toLowerCase() === value.toLowerCase() && a.id !== exceptId)
@@ -139,11 +149,13 @@ export function createAccountStore(dir: string, options: { now?: () => Date } = 
       return found ? publicView(found) : null
     },
 
+    findByLogin(login) {
+      const found = byLogin(login)
+      return found ? publicView(found) : null
+    },
+
     verify(username, password) {
-      const login = String(username ?? '').trim().toLowerCase()
-      const account = accounts.find(
-        (a) => a.username.toLowerCase() === login || a.email.toLowerCase() === login
-      )
+      const account = byLogin(username)
       /*
        * A missing account still costs a hash, so "no such user" and "wrong
        * password" take the same time and neither can be told apart from

@@ -79,11 +79,6 @@ export const OPERATIONS: Record<string, OperationLevel> = {
   deleteQuotation: 'team',
   importQuotations: 'team',
 
-  // Billing issues: anyone logs one; a coordinator edits only what they logged (see billingIssueRefusal).
-  saveBillingIssue: 'own',
-  deleteBillingIssue: 'team',
-  importBillingIssues: 'team',
-
   // Service log: a coordinator keeps their own rows (see serviceRecordRefusal); the leader sets Total Customers.
   saveServiceRecord: 'own',
   deleteServiceRecord: 'team',
@@ -214,25 +209,6 @@ export function quotationRefusal(
     return 'A quotation you save must be your own.'
   }
   return null
-}
-
-/**
- * Why a coordinator may not save this billing issue, or null when they may:
- * they log new ones in their own name and change only the ones they logged.
- */
-export function billingIssueRefusal(
-  role: AuthRole | undefined,
-  userId: string,
-  method: string,
-  args: unknown[],
-  issues: { id: string; created_by: string | null }[]
-): string | null {
-  if (method !== 'saveBillingIssue') return null
-  if (role === 'admin' || role === 'team_leader') return null
-  const issue = (args[0] ?? null) as { id?: unknown; created_by?: unknown } | null
-  const held = issues.find((i) => i.id === issue?.id)
-  if (held) return held.created_by === userId ? null : 'You can only change billing issues you logged.'
-  return issue?.created_by === userId ? null : 'A billing issue you log must be in your own name.'
 }
 
 /**

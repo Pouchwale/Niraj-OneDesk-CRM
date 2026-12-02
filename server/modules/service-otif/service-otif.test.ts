@@ -38,8 +38,8 @@ describe("Krina Shah's OTIF orders under Disha Acharya (21 Nov 2026)", () => {
 
   it('reads a row of the file that way, so the page and the Service count agree', () => {
     const columns = { poNo: 0, poClosedDate: 1, customerName: 2, relationManager: 3 }
-    expect(otifRowOf(['P1', '2026-11-05', 'Acme', 'Krina Shah'], columns)?.relationManager).toBe('Disha Acharya')
-    expect(otifRowOf(['P2', '2026-10-05', 'Acme', 'Krina Shah'], columns)?.relationManager).toBe('Krina Shah')
+    expect(otifRowOf(['P1', '2026-11-05', 'Acme', 'Krina Shah'], columns)?.relationManager).toBe('Disha Ashishbhai Acharya')
+    expect(otifRowOf(['P2', '2026-10-05', 'Acme', 'Krina Shah'], columns)?.relationManager).toBe('Krina Bachubhai Shah')
     const match = coordinatorMatcher([{ id: 'k', name: 'Krina Shah' }, { id: 'd', name: 'Disha Acharya' }, { id: 'c', name: 'Disha Chaudhary' }])
     const rows = [
       { poNo: 'P1', poClosedDate: '2026-10-30', relationManager: otifRelationManager('Krina Shah', '2026-10-30') },

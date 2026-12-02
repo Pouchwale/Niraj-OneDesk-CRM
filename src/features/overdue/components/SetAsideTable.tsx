@@ -18,6 +18,8 @@ import { rowOwner, findUserName } from '@/features/auth/AuthContext';
 import { AGEING_BUCKETS } from '@/lib/due-filter';
 import { due31to120, SEGMENT_LABEL, type BookSegment } from '@/lib/ageing-trend';
 import { OWNER_ALL, matchesOwner, ownerOptions } from '@/lib/owner';
+import { SalesPersonFilter } from '@/components/shared/SalesPersonFilter';
+import { matchesSalesPerson, salesPersonOf, salesPersonOptions } from '@/lib/sales-person';
 import type { OverduePayment } from '@/lib/types';
 import { cn, formatCurrency, formatCurrencyExact, formatDate } from '@/lib/utils';
 import { BUCKET_SWATCH } from './AgeingBookPanel';
@@ -70,6 +72,7 @@ function Stat({ label, value, tone }: { label: string; value: string; tone?: 'wa
 export function SetAsideTable({ segment, rows, canManageTeam, onOpen }: SetAsideTableProps) {
   const [query, setQuery] = useState('');
   const [owner, setOwner] = useState(OWNER_ALL);
+  const [sales, setSales] = useState<string[]>([]);
   const label = LABEL[segment];
 
   const searched = useMemo(() => {
@@ -84,15 +87,32 @@ export function SetAsideTable({ segment, rows, canManageTeam, onOpen }: SetAside
     );
   }, [rows, query]);
 
-  const owners = useMemo(() => ownerOptions(searched, rowOwner, (p) => p.balance_due || 0), [searched]);
+  const owners = useMemo(
+    () =>
+      ownerOptions(
+        searched.filter((p) => matchesSalesPerson(salesPersonOf(p.sales_person_name), sales)),
+        rowOwner,
+        (p) => p.balance_due || 0
+      ),
+    [searched, sales]
+  );
+  const salesChoices = useMemo(
+    () =>
+      salesPersonOptions(
+        searched.filter((p) => matchesOwner(rowOwner(p), owner)),
+        (p) => salesPersonOf(p.sales_person_name),
+        (p) => p.balance_due || 0
+      ),
+    [searched, owner]
+  );
 
   // Biggest balance first: the money that matters most in a register is on top.
   const shown = useMemo(
     () =>
       searched
-        .filter((p) => matchesOwner(rowOwner(p), owner))
+        .filter((p) => matchesOwner(rowOwner(p), owner) && matchesSalesPerson(salesPersonOf(p.sales_person_name), sales))
         .sort((a, b) => (b.balance_due || 0) - (a.balance_due || 0)),
-    [searched, owner]
+    [searched, owner, sales]
   );
 
   const totals = useMemo(() => {
@@ -150,10 +170,13 @@ export function SetAsideTable({ segment, rows, canManageTeam, onOpen }: SetAside
               onChange={(e) => setQuery(e.target.value)}
             />
           </div>
-          <Button variant="outline" onClick={download} disabled={shown.length === 0}>
-            <Download className="mr-2 h-4 w-4" />
-            Excel
-          </Button>
+          <div className="flex flex-col gap-3 sm:flex-row">
+            <SalesPersonFilter value={sales} onChange={setSales} options={salesChoices} rowNoun="account" />
+            <Button variant="outline" onClick={download} disabled={shown.length === 0}>
+              <Download className="mr-2 h-4 w-4" />
+              Excel
+            </Button>
+          </div>
         </div>
 
         {canManageTeam && <OwnerFilter value={owner} onChange={setOwner} options={owners} rowNoun="account" />}

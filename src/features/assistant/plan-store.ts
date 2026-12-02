@@ -17,6 +17,7 @@ import { isRfdOnly } from '@/lib/users/rfd-only'
 import { openRfdRows } from '@/lib/rfd-marks'
 import { rfdCustomers, rfdLookups, rfdPlanItems, RFD_HALF_DAY_SIZE, RFD_PLAN_SIZE } from './rfd-plan'
 import { demoCompanyStore } from '@/lib/demo-companies'
+import { dataIsCurrent } from '@/lib/shared-data'
 import { withoutCarryBeforeFreshStart } from '@/lib/robi-fresh-start'
 import { isSetAside } from '@/lib/no-followup'
 import { addDaysISO, formatCurrency, formatDate, formatRelativeDate } from '@/lib/utils'
@@ -127,6 +128,12 @@ export function ensurePlan(
 ): DailyPlan {
   const existing = demoCompanyStore.getDailyPlan(userId, date)
   if (existing && existing.items.length > 0) return existing
+
+  // Only from records known to match the office copy (2 Dec 2026): a screen
+  // signed in again on yesterday's copy closed every list as if the
+  // afternoon's calls had not happened, and gave them out again. Nothing is
+  // recorded until the fresh records are here; they redraw this at once.
+  if (!dataIsCurrent()) return existing ?? { userId, date, items: [], skipped: [], createdAt: new Date().toISOString() }
 
   // Robi tasks switched off for this coordinator (Admin Panel): no list at all.
   if (demoCompanyStore.isModuleOff(userId, 'robi_tasks')) return existing ?? { userId, date, items: [], skipped: [], createdAt: new Date().toISOString() }

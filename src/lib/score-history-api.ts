@@ -2,6 +2,7 @@
 
 import { SCORE_HISTORY_ROUTE, type FinalRatio, type FinalWeights, type LeadTarget, type PeriodKind, type PeriodScores, type PersonRatio, type ScoreGroup, type ScoreGroupMap, type ScoreHistoryResponse } from './score-history'
 import type { WeightingSetting } from './weightage'
+import { SCORE_FEED_ROUTE, type ScoreFeedKey, type ScoreFeedStatus } from '../../shared/score-feed'
 
 async function call<T>(url: string, init?: RequestInit): Promise<T> {
   let response: Response
@@ -50,6 +51,21 @@ export const saveLeadTarget = (target: { from: string; to: string | null; full: 
 /** The administrator removes a dated Self Leads target. */
 export const deleteLeadTarget = (id: string) =>
   call<{ leadTargets: LeadTarget[] }>(`${SCORE_HISTORY_ROUTE}/lead-targets/${encodeURIComponent(id)}`, { method: 'DELETE' })
+
+/** How the scores sent to the other app are going (administrator). */
+export const getScoreFeed = () => call<ScoreFeedStatus>(SCORE_FEED_ROUTE)
+
+/** Sends what has changed now, and says how it went (administrator). */
+export const sendScoreFeed = () => call<ScoreFeedStatus>(`${SCORE_FEED_ROUTE}/send`, { method: 'POST' })
+
+/** Saves the other app's address, or removes it when empty (administrator). */
+export const saveScoreFeedAddress = (url: string) => call<ScoreFeedStatus>(`${SCORE_FEED_ROUTE}/address`, { method: 'PUT', body: JSON.stringify({ url }) })
+
+/** Makes a new API key in place of any there is. The only answer that holds the key (administrator). */
+export const makeScoreFeedKey = () => call<ScoreFeedKey>(`${SCORE_FEED_ROUTE}/key`, { method: 'POST' })
+
+/** Removes the API key: nothing more is sent (administrator). */
+export const removeScoreFeedKey = () => call<ScoreFeedStatus>(`${SCORE_FEED_ROUTE}/key`, { method: 'DELETE' })
 
 /** The administrator replaces the one final score's weightage (27 Nov 2026). */
 export const saveWeighting = (weighting: Pick<WeightingSetting, 'from' | 'plans'>) =>

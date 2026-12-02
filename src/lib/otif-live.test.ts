@@ -164,7 +164,8 @@ describe('reading the workbook', () => {
       customerName: 'Aculife Healthcare',
       openOrderQty: -13100,
       otifScore: 'YES',
-      relationManager: 'Devyani Vaghela',
+      // Shown under the portal's name since 30 Nov 2026 (shared/staff-names.ts).
+      relationManager: 'Devyani Chandrasingh Vaghela',
       department: 'FG - Label',
     })
     expect(result.rows[1]).toMatchObject({ poNo: '91823', poClosedDate: null, delayDays: null, otifScore: 'NO', relationManager: null, department: 'FG - Laminates' })

@@ -314,35 +314,6 @@ export const TABLES: { spec: TableSpec; rows: (s: MirrorSource) => Row[] }[] = [
   },
   {
     spec: {
-      name: 'billing_issues',
-      key: ['id'],
-      columns: [
-        col('id', 'text'),
-        col('sr_no', 'integer'),
-        col('date', 'date'),
-        col('responsible_1', 'text'),
-        col('responsible_2', 'text'),
-        col('responsible_3', 'text'),
-        col('customer_name', 'text'),
-        col('issue', 'text'),
-        col('issue_date', 'date'),
-        col('solution', 'text'),
-        col('solution_date', 'date'),
-        col('invoice_no', 'text'),
-        col('cn_no', 'text'),
-        col('dn_no', 'text'),
-        col('account_remarks', 'text'),
-        col('coordinator_remarks', 'text'),
-        col('created_by', 'text'),
-        col('created_at', 'timestamptz'),
-        col('updated_at', 'timestamptz'),
-        data,
-      ],
-    },
-    rows: (s) => (s.store.billingIssues ?? []) as unknown as Row[],
-  },
-  {
-    spec: {
       name: 'service_records',
       key: ['id'],
       columns: [

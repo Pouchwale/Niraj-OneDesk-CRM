@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest'
 
 import { draftWithTable, parseDraft } from '@/features/assistant/email-draft'
 import { groupImportRows, separateReusedInvoiceNumbers, type MappedCompanyRow } from './companies-upload'
-import { customerReminderAmount, groupCustomers, pickedInvoices } from './customer-accounts'
+import { customerReminderAmount } from './active-credits'
+import { groupCustomers, pickedInvoices } from './customer-accounts'
 import {
   INVOICE_TABLE_SLOT,
   emailHtml,
@@ -52,7 +53,7 @@ describe('the invoice table', () => {
   )
 
   it('is the user’s columns, every invoice, and the totals', () => {
-    expect(invoiceTableText(customer, TODAY).split('\n')).toEqual([
+    expect(invoiceTableText(customer, [], TODAY).split('\n')).toEqual([
       'Isha Agro Developer Pvt.Ltd',
       'Ref No. | Date | Due on | Overdue by days | Gross Amount | Pending Amount',
       '3758 | 17-Oct-2026 | 17-Oct-2026 | 35 | 52919.00 | 5645.00',
@@ -64,7 +65,7 @@ describe('the invoice table', () => {
 
   it('leaves out the overdue line when nothing is overdue', () => {
     const [early] = groupCustomers([invoice('9', 100, 100, '2026-11-01', '2026-12-30', { status: 'current' })], TODAY)
-    expect(invoiceTableText(early, TODAY)).not.toContain('Total Overdue')
+    expect(invoiceTableText(early, [], TODAY)).not.toContain('Total Overdue')
   })
 
   it('writes dates like the user’s table and shows a reused number as the customer knows it', () => {
@@ -110,8 +111,8 @@ describe('choosing the invoices', () => {
     expect([some.totalAmount, some.outstanding, some.overdue, some.overdueInvoices]).toEqual([6000, 600, 200, 1])
     expect(some.oldestDueDate).toBe('2026-11-01')
     expect(some.maxDaysOverdue).toBe(20)
-    expect(customerReminderAmount(some)).toBe(200)
-    const text = invoiceTableText(some, TODAY)
+    expect(customerReminderAmount(some, [])).toBe(200)
+    const text = invoiceTableText(some, [], TODAY)
     expect(text).not.toContain('1 | 01-Sep-2026')
     expect(text).toContain('Total | - | - | - | 6000.00 | 600.00')
     expect(text).toContain('Total Overdue: 200.00')
@@ -120,8 +121,8 @@ describe('choosing the invoices', () => {
   it('has no overdue line when only invoices not yet due are ticked', () => {
     const later = pickedInvoices(customer, ['id-3'], TODAY)!
     expect(later.overdue).toBe(0)
-    expect(customerReminderAmount(later)).toBe(400)
-    expect(invoiceTableHtml(later, TODAY)).not.toContain('Total Overdue')
+    expect(customerReminderAmount(later, [])).toBe(400)
+    expect(invoiceTableHtml(later, [], TODAY)).not.toContain('Total Overdue')
   })
 })
 
@@ -133,7 +134,7 @@ describe('the lined table', () => {
     ],
     TODAY
   )
-  const html = invoiceTableHtml(customer, TODAY)
+  const html = invoiceTableHtml(customer, [], TODAY)
 
   it('has a line round every cell, written on the cell so mail programs keep it', () => {
     expect(html).toContain('border-collapse:collapse')
@@ -186,7 +187,7 @@ describe('the WhatsApp PDF', () => {
   const [customer] = groupCustomers(rows, TODAY)
 
   it('holds the title, every invoice and the totals, across its pages', async () => {
-    const doc = buildInvoiceTablePdf(customer, await loadPdfTools(), TODAY)
+    const doc = buildInvoiceTablePdf(customer, [], await loadPdfTools(), TODAY)
     const raw = doc.output()
     expect(doc.getNumberOfPages()).toBeGreaterThan(1)
     expect(raw.match(/Pending Amount/g)?.length).toBe(doc.getNumberOfPages())
@@ -251,11 +252,11 @@ describe('placing the table in an email', () => {
     const all = [invoice('1', 10, 10, '2026-10-01', '2026-10-01')]
     const byCode = parseDraft('Code: C0001\nTo: Some other spelling\nSubject: Hi\n\nDear Sir,\n\nWarm regards,\nDiya')
     expect(byCode.code).toBe('C0001')
-    expect(draftWithTable(byCode, all).body).toContain('Ref No. | Date')
+    expect(draftWithTable(byCode, all, []).body).toContain('Ref No. | Date')
     const byName = parseDraft('To: Isha Agro Developer Pvt.Ltd\nSubject: Hi\n\nDear Sir,')
-    expect(draftWithTable(byName, all).table).toContain('Total |')
+    expect(draftWithTable(byName, all, []).table).toContain('Total |')
     const nobody = parseDraft('To: Unknown\nSubject: Hi\n\nDear Sir,')
-    expect(draftWithTable(nobody, all)).toEqual({ body: 'Dear Sir,', table: '', html: '', email: null })
+    expect(draftWithTable(nobody, all, [])).toEqual({ body: 'Dear Sir,', table: '', html: '', email: null })
   })
 })
 

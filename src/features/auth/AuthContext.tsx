@@ -5,6 +5,7 @@ import { hydrateRoster, listUsers, subscribeToUsers, type ManagedUser } from '@/
 import { stopSharedData, useSharedData } from '@/lib/shared-data'
 import { administersSystem, seesAllAccounts } from '@/lib/users/roles'
 import { ownerOf, type Owner, type OwnedRow } from '@/lib/owner'
+import { accountIdByPortalName, accountMatchName, setStaffNames, staffNameKey } from '../../../shared/staff-names'
 
 /**
  * Who is signed in.
@@ -49,7 +50,10 @@ export function rowOwner(row: OwnedRow): Owner {
 export function findUserIdByName(name: string): string | undefined {
   const wanted = name.trim().replace(/\s+/g, ' ').toLowerCase()
   if (!wanted) return undefined
-  return roster().find((p) => (p.full_name ?? '').trim().replace(/\s+/g, ' ').toLowerCase() === wanted)?.id
+  // By the old name the files write, or the portal's (shared/staff-names.ts).
+  const portal = accountIdByPortalName(wanted)
+  if (portal && roster().some((p) => p.id === portal)) return portal
+  return roster().find((p) => staffNameKey(accountMatchName(p.id, p.full_name ?? '')) === wanted)?.id
 }
 
 export function getAllCoordinators(): ManagedUser[] {
@@ -127,12 +131,16 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
       const session = await currentSession()
       setOffline(false)
       if (session) {
+        setStaffNames(session.staffNames)
         hydrateRoster(session.roster)
         // The records live on the office machine; pick up this account's share
         // of them before any screen asks. Nothing is drawn until it lands.
         await useSharedData()
         setUser(session.user)
       } else {
+        // The session ran out or was ended: stop watching too, so signing in
+        // again reads the records afresh instead of trusting this copy (2 Dec 2026).
+        stopSharedData()
         setUser(null)
       }
     } catch {
@@ -168,6 +176,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
   const login = useCallback(async (username: string, password: string) => {
     const session = await requestSignIn(username.trim(), password)
     if (!session.user) throw new Error("The server did not say who signed in. Try again.")
+    setStaffNames(session.staffNames)
     hydrateRoster(session.roster)
     await useSharedData()
     setUser(session.user)

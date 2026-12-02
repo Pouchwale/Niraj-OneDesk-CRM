@@ -78,7 +78,7 @@ describe('each minus figure is exactly the old figure less 100', () => {
     }
   })
 
-  it('one decimal (Math.round, as Billing and Service were shown on the Final score page)', () => {
+  it('one decimal (Math.round, as Service was shown on the Final score page)', () => {
     for (const v of sweep) expect(minusOneDecimal(v)).toBe(lessHundred(String(Math.round(v * 10) / 10)))
   })
 

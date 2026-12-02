@@ -20,6 +20,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { getAllCoordinators } from '@/features/auth/AuthContext'
 import { getScoreHistory, saveWeighting } from '@/lib/score-history-api'
+import { portalCoordinatorName } from '../../../shared/staff-names'
 import { cn, formatDate } from '@/lib/utils'
 import {
   checkWeightPlan,
@@ -145,7 +146,7 @@ export function WeightageCard() {
   const appliesTo = (p: WeightPlan) => {
     if (!p.coordinatorIds?.length) return `Whole ${p.team} team`
     // One person whose login is switched off (Vishva): her plan's name, said so.
-    if (p.coordinatorIds.length === 1 && !known(p.coordinatorIds[0])) return `${p.name} (login switched off: counts once it is on again)`
+    if (p.coordinatorIds.length === 1 && !known(p.coordinatorIds[0])) return `${portalCoordinatorName(p.name)} (login switched off: counts once it is on again)`
     return p.coordinatorIds.map(nameOf).join(', ')
   }
   const draftTotal = editing && editing.kind === 'groups' ? planTotal(fromDraft(editing)) : null
@@ -185,7 +186,7 @@ export function WeightageCard() {
             <div key={p.id} className="rounded-lg border border-border/60 bg-background/40 p-4" data-testid="weightage-plan">
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">
-                  <p className="font-medium">{p.name}</p>
+                  <p className="font-medium">{portalCoordinatorName(p.name)}</p>
                   <p className="truncate text-xs text-muted-foreground" title={appliesTo(p)}>
                     {appliesTo(p)}
                   </p>

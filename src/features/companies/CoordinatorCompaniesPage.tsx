@@ -33,6 +33,8 @@ import { demoCompanyStore } from '@/lib/demo-companies';
 import { isSetAside } from '@/lib/no-followup';
 import { normalizeBpCode } from '@/lib/bp-code';
 import { getOverduePayments } from '@/lib/overdue-api';
+import { SalesPersonFilter } from '@/components/shared/SalesPersonFilter';
+import { SALES_PARAM, matchesSalesPerson, salesPersonFinder, salesPersonOptions, withSalesPersons } from '@/lib/sales-person';
 import { NoFollowupRegister } from './NoFollowupRegister';
 import { BankruptRegister } from '@/features/overdue/components/BankruptRegister';
 
@@ -40,7 +42,7 @@ export function CoordinatorCompaniesPage() {
   const { user } = useAuth();
   
   const [companies, setCompanies] = useState<Company[]>([]);
-  /** Only for the Set aside tab: a decision reaches the customer's ageing row too. */
+  /** For the Set aside tab (a decision reaches the customer's ageing row too) and the sales persons. */
   const [overduePayments, setOverduePayments] = useState<OverduePayment[]>([]);
   const [companyStats, setCompanyStats] = useState<CompanyStats | null>(null);
   const [overdueCommitments, setOverdueCommitments] = useState<any[]>([]);
@@ -100,6 +102,12 @@ export function CoordinatorCompaniesPage() {
     else params.delete('view');
     setSearchParams(params, { replace: true });
   };
+
+  /** The sales persons ticked, in the URL as well. */
+  const salesKey = JSON.stringify(searchParams.getAll(SALES_PARAM));
+  const salesFilter = useMemo<string[]>(() => JSON.parse(salesKey), [salesKey]);
+  const setSalesFilter = (next: string[]) => setSearchParams(withSalesPersons(searchParams, next), { replace: true });
+  const salesPersonFor = useMemo(() => salesPersonFinder(overduePayments), [overduePayments]);
 
   const loadData = useCallback(async () => {
     if (!user?.id) return;
@@ -173,7 +181,14 @@ export function CoordinatorCompaniesPage() {
   }, [companies, searchQuery, statusFilter, dueFilter, view]);
 
   // The table groups these by customer and puts the most urgent first in the second window.
-  const displayRows = filteredCompanies;
+  const displayRows = useMemo(
+    () => filteredCompanies.filter((c) => matchesSalesPerson(salesPersonFor(c.sap_bp_code), salesFilter)),
+    [filteredCompanies, salesPersonFor, salesFilter]
+  );
+  const salesChoices = useMemo(
+    () => salesPersonOptions(filteredCompanies, (c) => salesPersonFor(c.sap_bp_code), (c) => c.total_amount || 0),
+    [filteredCompanies, salesPersonFor]
+  );
   const customerCount = useMemo(() => new Set(displayRows.map(customerKeyOf)).size, [displayRows]);
   const brokenPromiseIds = useMemo(
     () => new Set(overdueCommitments.filter((c) => c.entity_type === 'company').map((c) => c.entity_id as string)),
@@ -190,7 +205,7 @@ export function CoordinatorCompaniesPage() {
     [companies]
   );
 
-  const isNarrowed = view === 'attention' || !!searchQuery || statusFilter !== 'all' || !!dueFilter;
+  const isNarrowed = view === 'attention' || !!searchQuery || statusFilter !== 'all' || !!dueFilter || salesFilter.length > 0;
   const shown = useMemo(() => {
     if (!isNarrowed) return stats;
     const rows = companyRowStats(displayRows);
@@ -333,7 +348,7 @@ export function CoordinatorCompaniesPage() {
               className="pl-9"
             />
           </div>
-          <div className="flex w-full flex-col gap-3 sm:w-auto sm:flex-row">
+          <div className="flex w-full flex-col gap-3 sm:w-auto sm:flex-row sm:flex-wrap sm:justify-end">
             <Select value={statusFilter} onValueChange={setStatusFilter}>
               <SelectTrigger className="w-full sm:w-[160px]">
                 <SelectValue placeholder="Filter by status" />
@@ -347,6 +362,13 @@ export function CoordinatorCompaniesPage() {
               </SelectContent>
             </Select>
             <DueDaysFilter value={dueFilter} onChange={setDueFilter} userId={user?.id} />
+            <SalesPersonFilter
+              value={salesFilter}
+              onChange={setSalesFilter}
+              options={salesChoices}
+              rowNoun="invoice"
+              note={"From the CRM OverDue sheet, by BP code (the last name it gave). Customers never listed there are under \"No sales person\"."}
+            />
           </div>
         </div>
 
@@ -358,7 +380,7 @@ export function CoordinatorCompaniesPage() {
             invoices={displayRows}
             allInvoices={companies}
             view={view}
-            resetKey={[view, searchQuery, statusFilter, JSON.stringify(dueFilter)].join('|')}
+            resetKey={[view, searchQuery, statusFilter, salesKey, JSON.stringify(dueFilter)].join('|')}
             search={searchQuery}
             showOwner={false}
             followupSummary={followupSummary}

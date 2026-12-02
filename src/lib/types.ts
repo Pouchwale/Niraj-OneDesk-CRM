@@ -558,36 +558,6 @@ export interface Quotation {
   updated_by: string | null
 }
 
-/**
- * One row of the billing issue log (kept in the CRM since 5 Nov 2026; it was a
- * shared sheet). A responsible person is a user id when the name is someone in
- * the CRM, otherwise the text as written ("Billing", "Production side").
- */
-export interface BillingIssue {
-  id: string
-  /** Sr. No, given by the store when the issue is first saved. */
-  sr_no: number
-  /** The sheet's "Date": the day it was logged. The score period reads this. */
-  date: string
-  responsible_1: string | null
-  responsible_2: string | null
-  responsible_3: string | null
-  customer_name: string
-  issue: string
-  issue_date: string | null
-  solution: string | null
-  solution_date: string | null
-  invoice_no: string | null
-  cn_no: string | null
-  dn_no: string | null
-  account_remarks: string | null
-  coordinator_remarks: string | null
-  created_at: string
-  created_by: string | null
-  updated_at: string
-  updated_by: string | null
-}
-
 export type SelfLeadStatus = 'open' | 'closed' | 'lost'
 
 /** A remark on a self lead, oldest first. */

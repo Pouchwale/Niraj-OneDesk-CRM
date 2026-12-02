@@ -5,12 +5,15 @@
  * every sync (they are never invoices, never Robi tasks) and shown in the
  * customer panel as lines of their own, so its totals read like SAP's:
  * Sapiens Labs 5,88,820 of invoices less 72,804 of credits = 5,16,016 pending.
+ * Since 1 Dec 2026 the reminder's table, its PDF, its amount and Robi's customer
+ * emails use these same figures: the table still showed the customer 5,88,820.
  * Every other total in the CRM stays as it was (invoices only).
  *
  * Pure: no React, relative imports only.
  */
 
 import { normalizeBpCode } from './bp-code'
+import type { CustomerAccount } from './customer-accounts'
 import type { Company } from './types'
 
 export interface ActiveCredit {
@@ -70,10 +73,23 @@ export function creditsFor(customer: { code: string | null; name: string }, cred
   return credits.filter((c) => (code ? normalizeBpCode(c.bp_code) === code : c.customer_name.trim().toLowerCase() === name))
 }
 
+/** A credit's tick box. Without the amount: a sync that part-uses the credit must not untick it. */
+export const creditKey = (c: ActiveCredit) =>
+  `credit:${normalizeBpCode(c.bp_code) ?? c.customer_name}|${c.type}|${c.ref_no ?? ''}|${c.date ?? ''}`
+
+/** The ticked credits, from the same list as the ticked invoices; no list (null) is all of them. */
+export function pickedCredits(credits: readonly ActiveCredit[], ids: readonly string[] | null): ActiveCredit[] {
+  if (!ids) return [...credits]
+  const wanted = new Set(ids)
+  return credits.filter((c) => wanted.has(creditKey(c)))
+}
+
 /** One line of the customer's table, the way SAP's Bill Wise Details lists it. */
 export interface BillLine {
   /** The invoice's record, or null for a credit line. */
   invoice: Company | null
+  /** The credit, or null for an invoice. */
+  credit: ActiveCredit | null
   type: string
   refNo: string | null
   date: string | null
@@ -91,6 +107,7 @@ export function billLines(invoices: readonly Company[], credits: readonly Active
       const x = (inv.extra_fields ?? {}) as Record<string, unknown>
       return {
         invoice: inv,
+        credit: null,
         type: String(x['Transaction Type'] ?? 'AR Invoice'),
         refNo: inv.invoice_no ?? null,
         date: inv.invoice_date,
@@ -101,7 +118,7 @@ export function billLines(invoices: readonly Company[], credits: readonly Active
         pending: inv.total_amount || 0,
       }
     }),
-    ...credits.map((c) => ({ invoice: null, type: c.type, refNo: c.ref_no, date: c.date, dueDate: c.due_date, basic: c.basic, tds: c.tds, gross: c.gross, pending: c.pending })),
+    ...credits.map((c) => ({ invoice: null, credit: c, type: c.type, refNo: c.ref_no, date: c.date, dueDate: c.due_date, basic: c.basic, tds: c.tds, gross: c.gross, pending: c.pending })),
   ]
   return lines.sort((a, b) => (a.date ?? '').localeCompare(b.date ?? ''))
 }
@@ -114,4 +131,29 @@ export function billTotals(lines: readonly BillLine[]): { gross: number; pending
     pending: round(lines.reduce((a, l) => a + l.pending, 0)),
     credits: round(lines.filter((l) => !l.invoice).reduce((a, l) => a + l.pending, 0)),
   }
+}
+
+/** The customer's lines and totals like SAP: the credits come off what is outstanding and overdue, never below zero overdue. */
+export function sapFigures(customer: Pick<CustomerAccount, 'invoices' | 'overdue'>, credits: readonly ActiveCredit[]) {
+  const lines = billLines(customer.invoices, credits)
+  const totals = billTotals(lines)
+  return {
+    lines,
+    totals,
+    outstanding: totals.pending,
+    overdue: Math.max(0, Math.round((customer.overdue + totals.credits) * 100) / 100),
+  }
+}
+
+/**
+ * What a reminder to the customer asks for, after credits: the overdue money, or
+ * all of it when no invoice is overdue yet. Zero when the credits cover the
+ * overdue: it must not fall back to asking for money that is not due.
+ */
+export function customerReminderAmount(
+  customer: Pick<CustomerAccount, 'invoices' | 'overdue'>,
+  credits: readonly ActiveCredit[]
+): number {
+  const sap = sapFigures(customer, credits)
+  return customer.overdue > 0 ? sap.overdue : Math.max(0, sap.outstanding)
 }

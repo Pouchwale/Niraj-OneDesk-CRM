@@ -23,7 +23,8 @@ import {
   type EmailProvider,
 } from '@/lib/messaging'
 import { addDaysISO, formatCurrency, todayISO } from '@/lib/utils'
-import { customerReminderAmount, daysPastDue, pickedInvoices, type CustomerAccount } from '@/lib/customer-accounts'
+import { creditKey, creditsFor, customerReminderAmount, pickedCredits, sapFigures, type ActiveCredit } from '@/lib/active-credits'
+import { daysPastDue, pickedInvoices, type CustomerAccount } from '@/lib/customer-accounts'
 import type { FollowupEntityType } from '@/lib/types'
 import { demoCompanyStore } from '@/lib/demo-companies'
 import {
@@ -64,15 +65,29 @@ interface SendReminderDialogProps {
   coordinatorPhone?: string | null
   /** Called after a reminder is logged so the parent can refresh. */
   onSent?: () => void
-  /** The invoices already ticked on the customer; null is all of them. */
+  /** The invoices and credits already ticked on the customer; null is all of them. */
   pickedInvoiceIds?: string[] | null
   onPickInvoices?: (ids: string[] | null) => void
 }
 
-/** What the message says when only some invoices are ticked, worked out from those invoices. */
-function pickedTerms(picked: CustomerAccount) {
+/** "18 invoices and 1 credit". */
+function tableSize(invoices: number, credits: number): string {
+  const many = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`
+  return credits > 0 ? `${many(invoices, 'invoice')} and ${many(credits, 'credit')}` : many(invoices, 'invoice')
+}
+
+/** Everything is ticked: the message keeps the amount and dates it was opened with. */
+function allTicked(statement: CustomerAccount, credits: readonly ActiveCredit[], ids: string[] | null): boolean {
+  return (
+    pickedInvoices(statement, ids)?.invoices.length === statement.invoices.length &&
+    pickedCredits(credits, ids).length === credits.length
+  )
+}
+
+/** What the message says when only some lines are ticked: those invoices, less the ticked credits. */
+function pickedTerms(picked: CustomerAccount, credits: readonly ActiveCredit[]) {
   return {
-    amount: customerReminderAmount(picked),
+    amount: customerReminderAmount(picked, credits),
     dueDate: picked.oldestDueDate,
     daysOverdue: picked.maxDaysOverdue,
     invoiceCount: picked.overdue > 0 ? picked.overdueInvoices : picked.invoices.length,
@@ -122,17 +137,29 @@ export function SendReminderDialog({
     () => (open && target && !target.isSettled ? statementForCode(target.bpCode, demoCompanyStore.getAllCompanies()) : null),
     [open, target?.bpCode, target?.isSettled]
   )
-  // Which of them go to the customer (23 Nov 2026); null is all. The table and its totals follow the ticks.
+  // Their credits not yet adjusted, taken off like SAP (1 Dec 2026).
+  const credits = useMemo(
+    () => (statement ? creditsFor(statement, demoCompanyStore.getActiveCredits()) : []),
+    [statement]
+  )
+  // Which lines go to the customer (23 Nov 2026); null is all. The table and its totals follow the ticks.
   const [picked, setPicked] = useState<string[] | null>(null)
   const chosen = useMemo(() => (statement ? pickedInvoices(statement, picked) : null), [statement, picked])
-  const partial = chosen && statement && chosen.invoices.length < statement.invoices.length ? chosen : null
-  const terms = partial ? pickedTerms(partial) : null
-  const invoiceTable = useMemo(() => (chosen ? invoiceTableText(chosen) : ''), [chosen])
-  const invoiceHtml = useMemo(() => (chosen ? invoiceTableHtml(chosen) : ''), [chosen])
-  const hasTable = Boolean(chosen) && templateKey !== 'payment_thanks'
-  const showPicker = Boolean(statement) && templateKey !== 'payment_thanks'
-  const nothingTicked = showPicker && !chosen
+  const chosenCredits = useMemo(() => pickedCredits(credits, picked), [credits, picked])
+  const partial = chosen && statement && !allTicked(statement, credits, picked) ? chosen : null
+  const terms = partial ? pickedTerms(partial, chosenCredits) : null
+  const invoiceTable = useMemo(() => (chosen ? invoiceTableText(chosen, chosenCredits) : ''), [chosen, chosenCredits])
+  const invoiceHtml = useMemo(() => (chosen ? invoiceTableHtml(chosen, chosenCredits) : ''), [chosen, chosenCredits])
   const messageAmount = terms?.amount ?? target?.amount ?? 0
+  // The credits cover it all: never "payment of ₹0", and never money that is not due instead.
+  const nothingToAsk = Boolean(chosen) && chosenCredits.length > 0 && messageAmount <= 0
+  const template: TemplateKey = nothingToAsk ? 'account_statement' : templateKey
+  const hasTable = Boolean(chosen) && template !== 'payment_thanks'
+  const showPicker = Boolean(statement) && template !== 'payment_thanks'
+  const nothingTicked = showPicker && !chosen
+  const lineIds = statement ? [...statement.invoices.map((i) => i.id), ...credits.map(creditKey)] : []
+  const ticked = new Set(picked ?? lineIds)
+  const tickedCount = lineIds.filter((id) => ticked.has(id)).length
   /** The template was chosen by hand: ticking invoices must not change it. */
   const templateChosen = useRef(false)
   /** What was last written into the boxes, to tell a typed change from a tick. */
@@ -146,18 +173,19 @@ export function SendReminderDialog({
     loadPdfTools().then((tools) => { pdfTools.current = tools }).catch(() => undefined)
   }, [open, hasTable])
   // The ageing sheet and the invoices can disagree; a coordinator should see that before a customer does.
+  const whole = statement ? sapFigures(statement, credits) : null
   const amountDiffers =
-    Boolean(statement && target) &&
+    Boolean(whole && target) &&
     !partial &&
-    Math.abs((target?.amount ?? 0) - (statement?.overdue ?? 0)) > 1 &&
-    Math.abs((target?.amount ?? 0) - (statement?.outstanding ?? 0)) > 1
+    Math.abs((target?.amount ?? 0) - (whole?.overdue ?? 0)) > 1 &&
+    Math.abs((target?.amount ?? 0) - (whole?.outstanding ?? 0)) > 1
 
   // The page rebuilds the target on every render: only a real change may reset what is being typed.
   const targetKey = JSON.stringify(target ?? null)
 
   const rendered = useMemo(() => {
     if (!target) return null
-    return renderMessage(templateKey, {
+    return renderMessage(template, {
       customerName: target.customerName,
       contactPerson: target.contactPerson,
       amount: messageAmount,
@@ -172,7 +200,7 @@ export function SendReminderDialog({
       coordinatorPhone,
       senderOrg: org,
     })
-  }, [targetKey, templateKey, coordinatorName, coordinatorPhone, org, hasTable, JSON.stringify(terms)])
+  }, [targetKey, template, coordinatorName, coordinatorPhone, org, hasTable, JSON.stringify(terms)])
 
   // Reset to a sensible template and the record's own contact details each time
   // the dialog is opened for a different account.
@@ -180,7 +208,10 @@ export function SendReminderDialog({
     if (!open || !target) return
     templateChosen.current = false
     const first = statement ? pickedInvoices(statement, pickedInvoiceIds) : null
-    const firstTerms = first && statement && first.invoices.length < statement.invoices.length ? pickedTerms(first) : null
+    const firstTerms =
+      first && statement && !allTicked(statement, credits, pickedInvoiceIds)
+        ? pickedTerms(first, pickedCredits(credits, pickedInvoiceIds))
+        : null
     setTemplateKey(
       suggestTemplate({
         daysOverdue: firstTerms ? firstTerms.daysOverdue : target.daysOverdue,
@@ -235,8 +266,8 @@ export function SendReminderDialog({
     onPickInvoices?.(ids)
     const next = statement && ids ? pickedInvoices(statement, ids) : statement
     if (!target || !next || templateChosen.current || messageWasTyped()) return
-    const whole = next.invoices.length === statement?.invoices.length
-    const nextTerms = whole ? null : pickedTerms(next)
+    const nextTerms =
+      statement && allTicked(statement, credits, ids) ? null : pickedTerms(next, pickedCredits(credits, ids))
     setTemplateKey(
       suggestTemplate({
         daysOverdue: nextTerms ? nextTerms.daysOverdue : target.daysOverdue,
@@ -245,6 +276,11 @@ export function SendReminderDialog({
         notDueYet: nextTerms ? nextTerms.notDueYet : target.notDueYet,
       })
     )
+  }
+
+  const toggleLine = (id: string) => {
+    const next = lineIds.filter((x) => (x === id ? !ticked.has(x) : ticked.has(x)))
+    pick(next.length === lineIds.length ? null : next)
   }
 
   if (!target) return null
@@ -263,7 +299,7 @@ export function SendReminderDialog({
       coordinator_id: coordinatorId,
       followup_date: new Date().toISOString(),
       mode: channel,
-      notes: `Payment reminder sent via ${channel === 'whatsapp' ? 'WhatsApp' : 'email'}:\n\n${body.replace(INVOICE_TABLE_SLOT, partial ? `[Invoice table: ${partial.invoices.length} of ${statement?.invoices.length ?? 0} open invoices: ${partial.invoices.map((i) => plainInvoiceNo(i.invoice_no)).join(', ')}]` : `[Invoice table: ${statement?.invoices.length ?? 0} open invoices]`)}`,
+      notes: `Payment reminder sent via ${channel === 'whatsapp' ? 'WhatsApp' : 'email'}:\n\n${body.replace(INVOICE_TABLE_SLOT, partial ? `[Invoice table: ${partial.invoices.length} of ${statement?.invoices.length ?? 0} open invoices: ${partial.invoices.map((i) => plainInvoiceNo(i.invoice_no)).join(', ')}${credits.length ? `; ${chosenCredits.length} of ${credits.length} credits` : ''}]` : `[Invoice table: ${statement?.invoices.length ?? 0} open invoices${credits.length ? `, ${credits.length} of ${credits.length} credits` : ''}]`)}`,
       customer_response: null,
       status: 'pending',
       committed_date: null,
@@ -320,7 +356,7 @@ export function SendReminderDialog({
         try {
           const tools = pdfTools.current ?? (await loadPdfTools())
           const name = invoicePdfFileName(chosen)
-          buildInvoiceTablePdf(chosen, tools).save(name)
+          buildInvoiceTablePdf(chosen, chosenCredits, tools).save(name)
           savedPdf = name
         } catch {
           url = buildWhatsAppUrl(normalizedPhone!, whatsappBody.replace(`\n\n${WHATSAPP_PDF_NOTE}`, ''))
@@ -438,16 +474,16 @@ export function SendReminderDialog({
         <div className="space-y-4">
           <div className="space-y-2">
             <Label>Template</Label>
-            <Select value={templateKey} onValueChange={(v) => { templateChosen.current = true; setTemplateKey(v as TemplateKey) }}>
+            <Select value={template} onValueChange={(v) => { templateChosen.current = true; setTemplateKey(v as TemplateKey) }}>
               <SelectTrigger><SelectValue /></SelectTrigger>
               <SelectContent>
-                {MESSAGE_TEMPLATES.map((t) => (
+                {MESSAGE_TEMPLATES.filter((t) => (t.key === 'account_statement') === nothingToAsk).map((t) => (
                   <SelectItem key={t.key} value={t.key}>{t.label}</SelectItem>
                 ))}
               </SelectContent>
             </Select>
             <p className="text-xs text-muted-foreground">
-              {MESSAGE_TEMPLATES.find((t) => t.key === templateKey)?.description}
+              {MESSAGE_TEMPLATES.find((t) => t.key === template)?.description}
             </p>
           </div>
 
@@ -519,9 +555,11 @@ export function SendReminderDialog({
           {showPicker && statement && (
             <div className="space-y-2" data-testid="reminder-invoice-picker">
               <div className="flex flex-wrap items-baseline justify-between gap-2">
-                <Label>Invoices to send</Label>
+                <Label>{credits.length > 0 ? 'Invoices and credits to send' : 'Invoices to send'}</Label>
                 <span className="text-xs font-medium tabular-nums" data-testid="reminder-picked-count">
-                  {chosen?.invoices.length ?? 0} of {statement.invoices.length} ticked · {formatCurrency(chosen?.outstanding ?? 0)} pending
+                  {chosen?.invoices.length ?? 0} of {statement.invoices.length}
+                  {credits.length > 0 ? ` invoices and ${chosenCredits.length} of ${credits.length} credits` : ''} ticked ·{' '}
+                  {formatCurrency(chosen ? sapFigures(chosen, chosenCredits).outstanding : 0)} pending
                 </span>
               </div>
               <div className="max-h-52 overflow-auto rounded-lg border border-border">
@@ -531,13 +569,13 @@ export function SendReminderDialog({
                       <th className="w-8 py-1.5 pl-3">
                         <input
                           type="checkbox"
-                          aria-label="Tick all invoices"
+                          aria-label={credits.length > 0 ? 'Tick all invoices and credits' : 'Tick all invoices'}
                           className="h-4 w-4 cursor-pointer accent-primary"
-                          checked={!picked || chosen?.invoices.length === statement.invoices.length}
+                          checked={tickedCount === lineIds.length}
                           ref={(box) => {
-                            if (box) box.indeterminate = Boolean(partial)
+                            if (box) box.indeterminate = tickedCount > 0 && tickedCount < lineIds.length
                           }}
-                          onChange={() => pick(chosen?.invoices.length === statement.invoices.length ? [] : null)}
+                          onChange={() => pick(tickedCount === lineIds.length ? [] : null)}
                           data-testid="reminder-tick-all"
                         />
                       </th>
@@ -549,13 +587,9 @@ export function SendReminderDialog({
                   </thead>
                   <tbody className="divide-y divide-border/50">
                     {statement.invoices.map((invoice) => {
-                      const on = chosen?.invoices.some((i) => i.id === invoice.id) ?? false
+                      const on = ticked.has(invoice.id)
                       const days = daysPastDue(invoice.due_date)
-                      const toggle = () => {
-                        const now = (chosen?.invoices ?? []).map((i) => i.id)
-                        const next = on ? now.filter((id) => id !== invoice.id) : [...now, invoice.id]
-                        pick(next.length === statement.invoices.length ? null : next)
-                      }
+                      const toggle = () => toggleLine(invoice.id)
                       return (
                         <tr key={invoice.id} className="cursor-pointer hover:bg-muted/30" onClick={toggle} data-testid="reminder-invoice-row">
                           <td className="py-1.5 pl-3">
@@ -575,6 +609,27 @@ export function SendReminderDialog({
                         </tr>
                       )
                     })}
+                    {credits.map((credit, n) => {
+                      const id = creditKey(credit)
+                      return (
+                        <tr key={`${id}-${n}`} className="cursor-pointer bg-emerald-500/5 hover:bg-emerald-500/10" onClick={() => toggleLine(id)} data-testid="reminder-credit-row">
+                          <td className="py-1.5 pl-3">
+                            <input
+                              type="checkbox"
+                              aria-label={`Send ${credit.type} ${credit.ref_no ?? ''}`}
+                              className="h-4 w-4 cursor-pointer accent-primary"
+                              checked={ticked.has(id)}
+                              onClick={(e) => e.stopPropagation()}
+                              onChange={() => toggleLine(id)}
+                            />
+                          </td>
+                          <td className="px-2 py-1.5">{credit.type} <span className="font-mono">{credit.ref_no}</span></td>
+                          <td className="px-2 py-1.5">-</td>
+                          <td className="px-2 py-1.5">-</td>
+                          <td className="whitespace-nowrap px-3 py-1.5 text-right tabular-nums text-emerald-700 dark:text-emerald-400">{formatCurrency(credit.pending)}</td>
+                        </tr>
+                      )
+                    })}
                   </tbody>
                 </table>
               </div>
@@ -585,7 +640,7 @@ export function SendReminderDialog({
               )}
               {messageBehind && (
                 <div className="flex flex-wrap items-center justify-between gap-2 rounded border border-amber-500/40 bg-amber-500/10 p-2 text-xs text-amber-800 dark:text-amber-300" data-testid="reminder-message-behind">
-                  <span>You changed the message by hand, so it was kept. Its amount may not match the ticked invoices.</span>
+                  <span>You changed the message by hand, so it was kept. Its amount may not match what is ticked.</span>
                   <Button
                     type="button"
                     variant="outline"
@@ -611,7 +666,7 @@ export function SendReminderDialog({
             />
             {chosen && hasTable && (
               <p className="text-xs text-muted-foreground" data-testid="reminder-pdf-note">
-                Send on WhatsApp also downloads the lined table of {chosen.invoices.length} invoice{chosen.invoices.length === 1 ? '' : 's'} as a PDF to attach in the chat.
+                Send on WhatsApp also downloads the lined table of {tableSize(chosen.invoices.length, chosenCredits.length)} as a PDF to attach in the chat.
               </p>
             )}
           </div>
@@ -631,7 +686,7 @@ export function SendReminderDialog({
               <div className="space-y-1">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <p className="text-xs text-muted-foreground" data-testid="reminder-table-note">
-                    This table of {chosen.invoices.length} invoice{chosen.invoices.length === 1 ? '' : 's'} goes in the email where it says {INVOICE_TABLE_SLOT}.
+                    This table of {tableSize(chosen.invoices.length, chosenCredits.length)} goes in the email where it says {INVOICE_TABLE_SLOT}.
                   </p>
                   <CopyTableButton html={invoiceHtml} text={invoiceTable} className="h-7 text-xs" testId="reminder-copy-table" />
                 </div>
@@ -642,10 +697,10 @@ export function SendReminderDialog({
                 />
               </div>
             )}
-            {amountDiffers && statement && (
+            {amountDiffers && whole && (
               <p className="flex items-start gap-1 text-xs text-amber-700 dark:text-amber-400" data-testid="reminder-amount-differs">
                 <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" />
-                The message says {formatCurrency(target.amount)}, but the invoices show {formatCurrency(statement.overdue)} overdue of {formatCurrency(statement.outstanding)} outstanding. Check before sending.
+                The message says {formatCurrency(target.amount)}, but the table shows {formatCurrency(whole.overdue)} overdue of {formatCurrency(whole.outstanding)} outstanding{credits.length > 0 ? ', after credits' : ''}. Check before sending.
               </p>
             )}
           </div>

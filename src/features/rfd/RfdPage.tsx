@@ -367,6 +367,7 @@ function RfdPanel({
                     coordinatorId={currentUserId}
                     isAdmin={isAdmin}
                     companyTotalAmount={customerPending}
+                    nextDateOptional
                   />
                 </>
               ) : (

@@ -1,13 +1,13 @@
 import { cleanFestivalConfig } from './festival-config'
 import { cleanModulesOff, type AppModuleId, type ModuleAccess } from '../../shared/module-access'
-import type { AttendanceEntry, BillingIssue, FestivalConfig, RobiOffDay, SelfLead, SelfLeadRemark, ServiceCustomerTarget, ServiceRecord, Company, Quotation, QuotationFollowup, RfdRow, RfdMark, DecisionRequest, DirectedReminder, ProofRequest, Followup, FollowupStatus, FollowupEntityType, Upload, UploadError, AuditLogEntry, CoordinatorAlias, OverduePayment, OverdueStatus } from './types'
+import type { AttendanceEntry, FestivalConfig, RobiOffDay, SelfLead, SelfLeadRemark, ServiceCustomerTarget, ServiceRecord, Company, Quotation, QuotationFollowup, RfdRow, RfdMark, DecisionRequest, DirectedReminder, ProofRequest, Followup, FollowupStatus, FollowupEntityType, Upload, UploadError, AuditLogEntry, CoordinatorAlias, OverduePayment, OverdueStatus } from './types'
 import { isSundayISO, todayISO, toLocalISODate } from './utils'
 import { sameBpCode } from './bp-code'
+import { coordinatorNameKey, withPortalNames } from '../../shared/staff-names'
 import type { ActiveCredit } from './active-credits'
 import { customerStillOpen } from './customer-open'
 import { deriveCompanyStatus } from './status-rules'
 import { CLEAR_NO_FOLLOWUP, bankruptMarkOf, disputedAmountOf, isBankrupt, isNoFollowup, isSetAside, markNoFollowup } from './no-followup'
-import { nextBillingSrNo } from './billing-issues'
 import { addBuckets, bucketsOf, disputeExtraIdOf, isDisputeExtra, splitDisputedBalance, type AgeingBuckets } from './dispute-split'
 import { invoiceKeyOf } from './account-key'
 import { nextDocEntry, type FlexoRate, type FlexoRateSheet } from './flexo-rate-sheet'
@@ -31,9 +31,9 @@ export function keptOwner(
   incoming: { assigned_coordinator_id: string | null; coordinator_name?: string | null }
 ): string | null {
   if (incoming.assigned_coordinator_id || !existing.assigned_coordinator_id) return incoming.assigned_coordinator_id
-  const same = (value?: string | null) => (value ?? '').trim().replace(/\s+/g, ' ').toLowerCase()
-  const fileName = same(incoming.coordinator_name)
-  return fileName && fileName === same(existing.coordinator_name) ? existing.assigned_coordinator_id : null
+  // However the file spells someone, they are the same person (shared/staff-names.ts).
+  const fileName = coordinatorNameKey(incoming.coordinator_name)
+  return fileName && fileName === coordinatorNameKey(existing.coordinator_name) ? existing.assigned_coordinator_id : null
 }
 
 function daysAgo(n: number): string { return new Date(Date.now() - n * DAY_MS).toISOString() }
@@ -466,8 +466,6 @@ export interface PersistedStore {
   rfdMarks?: RfdMark[]
   /** Quotations, kept in the CRM since 13 Oct 2026. Optional for older files. */
   quotations?: Quotation[]
-  /** The billing issue log, kept in the CRM since 5 Nov 2026. Optional for older files. */
-  billingIssues?: BillingIssue[]
   /** The service log (dispatch mails), kept in the CRM since 5 Nov 2026. Optional for older files. */
   serviceRecords?: ServiceRecord[]
   /** Each coordinator's Total Customers for the service score. */
@@ -584,7 +582,6 @@ class DemoCompanyStore {
   rfdRows: RfdRow[] = restored?.rfdRows ?? []
   rfdMarks: RfdMark[] = restored?.rfdMarks ?? []
   quotations: Quotation[] = restored?.quotations ?? []
-  billingIssues: BillingIssue[] = restored?.billingIssues ?? []
   serviceRecords: ServiceRecord[] = restored?.serviceRecords ?? []
   serviceTargets: ServiceCustomerTarget[] = restored?.serviceTargets ?? []
   selfLeads: SelfLead[] = restored?.selfLeads ?? []
@@ -779,7 +776,8 @@ class DemoCompanyStore {
     return this.companies.find(c => c.name === name && (c.contact_number || '') === (contactNumber || ''))
   }
 
-  upsertCompany(company: Company): Company {
+  upsertCompany(incoming: Company): Company {
+    const company = withPortalNames(incoming)
     const existing = this.findExistingCompany(
       company.sap_bp_code,
       company.name,
@@ -1066,7 +1064,8 @@ class DemoCompanyStore {
     return byIdIn(this.overduePayments, id)
   }
 
-  upsertOverduePayment(payment: OverduePayment): { payment: OverduePayment; wasCreated: boolean } {
+  upsertOverduePayment(incoming: OverduePayment): { payment: OverduePayment; wasCreated: boolean } {
+    const payment = withPortalNames(incoming)
     // The customer's own row; a row carrying the extra above a dispute is never it.
     const existing = this.overduePayments.find(p => !isDisputeExtra(p) && sameBpCode(p.bp_code, payment.bp_code))
     if (existing) {
@@ -1489,7 +1488,6 @@ class DemoCompanyStore {
       rfdRows: this.rfdRows,
       rfdMarks: this.rfdMarks,
       quotations: this.quotations,
-      billingIssues: this.billingIssues,
       serviceRecords: this.serviceRecords,
       serviceTargets: this.serviceTargets,
       selfLeads: this.selfLeads,
@@ -1531,7 +1529,7 @@ class DemoCompanyStore {
   /** The RFD sheet is a snapshot: each sync replaces the whole list. */
   replaceRfdRows(rows: RfdRow[]): void {
     if (!Array.isArray(rows)) return
-    this.rfdRows = rows.filter((r) => r && typeof r.id === 'string')
+    this.rfdRows = rows.filter((r) => r && typeof r.id === 'string').map(withPortalNames)
   }
 
   getRfdMarks(): RfdMark[] {
@@ -1578,7 +1576,7 @@ class DemoCompanyStore {
       stamped = { ...quotation, closing_date: toLocalISODate(now), closed_at: now.toISOString() }
     }
     const others = this.quotations.filter((q) => q.id !== quotation.id)
-    this.quotations = [...others, stamped]
+    this.quotations = [...others, withPortalNames(stamped)]
   }
 
   addQuotationFollowup(id: string, entry: QuotationFollowup): void {
@@ -1597,39 +1595,7 @@ class DemoCompanyStore {
     if (!Array.isArray(rows)) return 0
     const have = new Set(this.quotations.map((q) => q.id))
     const fresh = rows.filter((q) => q?.id && !have.has(q.id))
-    this.quotations = [...this.quotations, ...fresh]
-    return fresh.length
-  }
-
-  /* ===== Billing issues ===== */
-
-  getBillingIssues(): BillingIssue[] {
-    return [...this.billingIssues]
-  }
-
-  /**
-   * Adds an issue, or replaces the one with the same id. A new one gets the
-   * next Sr. No here, so two people logging at once never share a number:
-   * the server's copy decides.
-   */
-  saveBillingIssue(issue: BillingIssue): void {
-    if (!issue?.id || !issue.date || !issue.customer_name || !issue.issue) return
-    const held = this.billingIssues.find((i) => i.id === issue.id)
-    const others = this.billingIssues.filter((i) => i.id !== issue.id)
-    const sr_no = held ? held.sr_no : nextBillingSrNo(others)
-    this.billingIssues = [...others, { ...issue, sr_no, created_at: held?.created_at ?? issue.created_at, created_by: held?.created_by ?? issue.created_by }]
-  }
-
-  deleteBillingIssue(id: string): void {
-    this.billingIssues = this.billingIssues.filter((i) => i.id !== id)
-  }
-
-  /** The old billing issue sheet, once: rows whose id is already here are left alone. */
-  importBillingIssues(rows: BillingIssue[]): number {
-    if (!Array.isArray(rows)) return 0
-    const have = new Set(this.billingIssues.map((i) => i.id))
-    const fresh = rows.filter((i) => i?.id && !have.has(i.id))
-    this.billingIssues = [...this.billingIssues, ...fresh]
+    this.quotations = [...this.quotations, ...fresh.map(withPortalNames)]
     return fresh.length
   }
 
@@ -1644,7 +1610,7 @@ class DemoCompanyStore {
     if (!record?.id || !record.date || !record.customer_name) return
     const held = this.serviceRecords.find((r) => r.id === record.id)
     const others = this.serviceRecords.filter((r) => r.id !== record.id)
-    this.serviceRecords = [...others, { ...record, created_at: held?.created_at ?? record.created_at, created_by: held?.created_by ?? record.created_by }]
+    this.serviceRecords = [...others, { ...withPortalNames(record), created_at: held?.created_at ?? record.created_at, created_by: held?.created_by ?? record.created_by }]
   }
 
   deleteServiceRecord(id: string): void {
@@ -1656,7 +1622,7 @@ class DemoCompanyStore {
     if (!Array.isArray(rows)) return 0
     const have = new Set(this.serviceRecords.map((r) => r.id))
     const fresh = rows.filter((r) => r?.id && !have.has(r.id))
-    this.serviceRecords = [...this.serviceRecords, ...fresh]
+    this.serviceRecords = [...this.serviceRecords, ...fresh.map(withPortalNames)]
     return fresh.length
   }
 
@@ -2054,7 +2020,6 @@ class DemoCompanyStore {
     this.rfdRows = snapshot.rfdRows ?? []
     this.rfdMarks = snapshot.rfdMarks ?? []
     this.quotations = snapshot.quotations ?? []
-    this.billingIssues = snapshot.billingIssues ?? []
     this.serviceRecords = snapshot.serviceRecords ?? []
     this.serviceTargets = snapshot.serviceTargets ?? []
     this.selfLeads = snapshot.selfLeads ?? []

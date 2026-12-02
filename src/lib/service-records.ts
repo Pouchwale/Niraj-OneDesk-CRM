@@ -26,7 +26,7 @@ import { daysBetween, datesByNeighbours, pickDate, sheetDateCandidates } from '.
 import type { DispatchStatus, ServiceCustomerTarget, ServiceRecord } from './types'
 import { OTIF_CUSTOMERS_FROM, SERVICE_PO_RULE_FIRST_WEEK, SERVICE_PO_RULE_FROM, type OtifCustomerCounts, type ServicePo } from '../../shared/service-otif'
 import { emptyServicePoTally, servicePoOutcomes, tallyServicePos, type ServicePoTally } from './service-po-score'
-import { resolveResponsible, type BillingPerson } from './billing-issues'
+import { resolveResponsible, type NamedPerson } from './match-person'
 
 export const DISPATCH_STATUSES: DispatchStatus[] = ['Early', 'On Time', 'Delay']
 
@@ -284,7 +284,7 @@ function statusOf(v: unknown): DispatchStatus | null {
  */
 export function serviceRecordsFromSheet(
   rows: Record<string, unknown>[],
-  people: readonly BillingPerson[],
+  people: readonly NamedPerson[],
   importedAt: string,
   today: string
 ): { records: ServiceRecord[]; skipped: number; reread: number } {

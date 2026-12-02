@@ -21,7 +21,8 @@ import { askRobi } from '@/features/assistant/email-draft'
 import { SendReminderDialog } from '@/features/messaging/SendReminderDialog'
 import { AccountDecisions } from '@/components/shared/AccountDecisions'
 import { isBankrupt, isNoFollowup, isSetAside } from '@/lib/no-followup'
-import { customerInvoiceIds, customerOfInvoice, customerReminderAmount } from '@/lib/customer-accounts'
+import { creditsFor, customerReminderAmount } from '@/lib/active-credits'
+import { customerInvoiceIds, customerOfInvoice } from '@/lib/customer-accounts'
 import { demoCompanyStore } from '@/lib/demo-companies'
 import { todayISO } from '@/lib/utils'
 import { CustomerInvoicesCard } from './CustomerMoney'
@@ -74,11 +75,11 @@ export function CompanyDetailPanel({
   const [showExtraFields, setShowExtraFields] = useState(false)
   const [isReminderOpen, setIsReminderOpen] = useState(false)
   const [timelineKey, setTimelineKey] = useState(0)
-  /** The invoices ticked for the reminder's table; null is all of them. */
+  /** The invoices and credits ticked for the reminder's table; null is all of them. */
   const [pickedIds, setPickedIds] = useState<string[] | null>(null)
   const coordinators = getAssignableOwners()
 
-  // Every customer opens with all their invoices ticked.
+  // Every customer opens with all their invoices and credits ticked.
   useEffect(() => setPickedIds(null), [open, company?.id])
 
   // Tell the robot which account is on screen, so it can speak to it.
@@ -421,7 +422,7 @@ export function CompanyDetailPanel({
           contactPerson: company.contact_person,
           contactNumber: company.contact_number,
           email: company.email,
-          amount: customerReminderAmount(customer),
+          amount: customerReminderAmount(customer, creditsFor(customer, demoCompanyStore.getActiveCredits())),
           dueDate: customer.oldestDueDate,
           invoiceDate: null,
           paymentTerms: company.payment_terms,

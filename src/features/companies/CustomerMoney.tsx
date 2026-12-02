@@ -1,6 +1,6 @@
 import { useState, Fragment } from 'react'
 import { ChevronDown, ChevronRight } from 'lucide-react'
-import { billLines, billTotals, creditsFor } from '@/lib/active-credits'
+import { creditKey, creditsFor, sapFigures } from '@/lib/active-credits'
 import { demoCompanyStore } from '@/lib/demo-companies'
 import { cn, formatCurrency, formatDate } from '@/lib/utils'
 import { daysPastDue, invoiceValue, type CustomerAccount } from '@/lib/customer-accounts'
@@ -38,23 +38,15 @@ const count = (n: number) => `${n} invoice${n === 1 ? '' : 's'}`
  * The customer's figures the way SAP's Bill Wise Details adds them up (28 Nov 2026, the user):
  * the unadjusted credits (payments, journal entries) come off what is outstanding and overdue.
  */
-function sapFigures(customer: CustomerAccount) {
+function panelFigures(customer: CustomerAccount) {
   const credits = creditsFor(customer, demoCompanyStore.getActiveCredits())
-  const lines = billLines(customer.invoices, credits)
-  const totals = billTotals(lines)
-  const creditNote = totals.credits < 0 ? ` · credits ${formatCurrency(totals.credits)}` : ''
-  return {
-    lines,
-    totals,
-    outstanding: totals.pending,
-    overdue: Math.max(0, Math.round((customer.overdue + totals.credits) * 100) / 100),
-    creditNote,
-  }
+  const sap = sapFigures(customer, credits)
+  return { ...sap, credits, creditNote: sap.totals.credits < 0 ? ` · credits ${formatCurrency(sap.totals.credits)}` : '' }
 }
 
 /** The three figures a coordinator chases, as the user named them (21 Nov 2026); credits taken off like SAP (28 Nov 2026). */
 export function CustomerFollowupFigures({ customer }: { customer: CustomerAccount }) {
-  const sap = sapFigures(customer)
+  const sap = panelFigures(customer)
   return (
     <div className="grid grid-cols-1 gap-3 sm:grid-cols-3" data-testid="customer-followup-figures">
       <Figure label="Overdue" value={sap.overdue} note={`${count(customer.overdueInvoices)}${sap.creditNote}`} tone="rose" />
@@ -80,19 +72,22 @@ export function CustomerInvoicesCard({
   /** The invoice the person clicked, opened on arrival. */
   focusInvoiceId?: string | null
   onChanged?: () => void
-  /** The invoices ticked for the reminder's table; null is all of them. */
+  /** The invoices and credits ticked for the reminder's table; null is all of them. */
   pickedIds?: string[] | null
   onPick?: (ids: string[] | null) => void
 }) {
   const [openId, setOpenId] = useState<string | null>(focusInvoiceId ?? null)
-  const allIds = customer.invoices.map((i) => i.id)
+  const sap = panelFigures(customer)
+  const invoiceIds = customer.invoices.map((i) => i.id)
+  const creditIds = sap.credits.map(creditKey)
+  const allIds = [...invoiceIds, ...creditIds]
   const ticked = new Set(pickedIds ?? allIds)
-  const tickedCount = allIds.filter((id) => ticked.has(id)).length
+  const tickedOf = (ids: string[]) => ids.filter((id) => ticked.has(id)).length
+  const tickedCount = tickedOf(allIds)
   const toggle = (id: string) => {
     const next = ticked.has(id) ? allIds.filter((x) => ticked.has(x) && x !== id) : allIds.filter((x) => ticked.has(x) || x === id)
     onPick?.(next.length === allIds.length ? null : next)
   }
-  const sap = sapFigures(customer)
   return (
     <div className="space-y-4" data-testid="customer-invoices">
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
@@ -103,7 +98,9 @@ export function CustomerInvoicesCard({
       </div>
       {onPick && (
         <p className="text-xs text-muted-foreground" data-testid="customer-invoices-picked">
-          Tick the invoices to send in the reminder table: {tickedCount} of {allIds.length} ticked.
+          {creditIds.length > 0
+            ? `Tick what to send in the reminder table: ${tickedOf(invoiceIds)} of ${invoiceIds.length} invoices and ${tickedOf(creditIds)} of ${creditIds.length} credits ticked. Ticked credits come off its totals.`
+            : `Tick the invoices to send in the reminder table: ${tickedCount} of ${allIds.length} ticked.`}
         </p>
       )}
       <div className="max-h-72 overflow-auto rounded-lg border border-border/60">
@@ -114,7 +111,7 @@ export function CustomerInvoicesCard({
                 <th className="w-8 py-2 pl-3">
                   <input
                     type="checkbox"
-                    aria-label="Tick all invoices"
+                    aria-label={creditIds.length > 0 ? 'Tick all invoices and credits' : 'Tick all invoices'}
                     className="h-4 w-4 cursor-pointer accent-primary"
                     checked={tickedCount === allIds.length}
                     ref={(box) => {
@@ -141,10 +138,22 @@ export function CustomerInvoicesCard({
             {sap.lines.map((line, n) => {
               const invoice = line.invoice
               if (!invoice) {
-                // A credit line: shown and counted like SAP, never ticked for the reminder, never a task.
+                // A credit line: counted like SAP and ticked for the reminder like an invoice (1 Dec 2026), never a task.
+                const id = line.credit ? creditKey(line.credit) : ''
                 return (
                   <tr key={`credit-${n}`} className="bg-emerald-500/5 text-muted-foreground" data-testid="customer-credit-row">
-                    {onPick && <td className="py-2 pl-3" />}
+                    {onPick && (
+                      <td className="py-2 pl-3">
+                        <input
+                          type="checkbox"
+                          aria-label={`Send ${line.type} ${line.refNo || ''}`}
+                          className="h-4 w-4 cursor-pointer accent-primary"
+                          checked={ticked.has(id)}
+                          onChange={() => toggle(id)}
+                          data-testid="customer-credit-tick"
+                        />
+                      </td>
+                    )}
                     <td className="whitespace-nowrap px-2 py-2">{line.type}</td>
                     <td className="whitespace-nowrap px-2 py-2 font-mono">{line.refNo || '-'}</td>
                     <td className="whitespace-nowrap px-2 py-2">{line.date ? formatDate(line.date) : '-'}</td>

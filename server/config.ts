@@ -119,7 +119,20 @@ export interface ServerConfig {
   servicePoPath: string | undefined
   /** The inventory app's read-only API for the open jobs (27 Nov 2026); off without a key. */
   inventoryApi: InventoryApiConfig | undefined
+  /** The GPP User Master portal the staff names come from (30 Nov 2026); off without a key and an app code. */
+  masterApi: MasterApiConfig | undefined
+  /** Sign in with portal logins too (30 Nov 2026): MASTER_SIGN_IN=on, and the portal's key and app code. */
+  portalSignIn: boolean
 }
+
+export interface MasterApiConfig {
+  url: string
+  key: string
+  /** Sent as X-App-Code. */
+  appCode: string
+}
+
+export const DEFAULT_MASTER_API_URL = 'https://master-portal.replit.app'
 
 export interface InventoryApiConfig {
   url: string
@@ -261,5 +274,15 @@ export function loadConfig(env: RawEnv = process.env): ServerConfig {
           client: trimmed(env.INVENTORY_API_CLIENT) ?? 'crm-service',
         }
       : undefined,
+    masterApi:
+      trimmed(env.MASTER_API_KEY) && trimmed(env.MASTER_APP_CODE)
+        ? {
+            url: (trimmed(env.MASTER_API_URL) ?? DEFAULT_MASTER_API_URL).replace(/\/+$/, ''),
+            key: trimmed(env.MASTER_API_KEY)!,
+            appCode: trimmed(env.MASTER_APP_CODE)!,
+          }
+        : undefined,
+    portalSignIn:
+      trimmed(env.MASTER_SIGN_IN)?.toLowerCase() === 'on' && Boolean(trimmed(env.MASTER_API_KEY) && trimmed(env.MASTER_APP_CODE)),
   }
 }

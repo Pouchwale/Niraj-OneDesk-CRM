@@ -214,3 +214,26 @@ describe('what the robot raises unprompted', () => {
     expect(context.worthRaising).toBeUndefined()
   })
 })
+
+describe('the amounts in a customer email (1 Dec 2026)', () => {
+  const credit = (pending: number) => ({
+    bp_code: 'BP-1001', customer_name: 'Balaji Print Pack', type: 'Incoming Payment', ref_no: '913', date: '2026-08-01',
+    due_date: null, basic: pending, tds: 0, gross: pending, pending,
+  })
+
+  it('match the table in the email: the credits come off, and nothing else changes', () => {
+    const before = buildAiContext('write an email to Balaji', snapshot('coordinator'))
+    const after = buildAiContext('write an email to Balaji', snapshot('coordinator', { activeCredits: [credit(-50000)] }))
+    expect(before.customer?.emailAmounts).toBeUndefined()
+    expect(after.customer?.emailAmounts).toEqual({ outstanding: '₹5,00,000', overdue: '₹5,00,000', creditsTakenOff: '₹50,000', askForPayment: true })
+    expect(after.customer?.outstanding).toBe(before.customer?.outstanding)
+    expect(after.totals).toEqual(before.totals)
+  })
+
+  it('say not to ask for payment when the credits cover what is due, and ignore another customer’s credits', () => {
+    const covered = buildAiContext('write an email to Balaji', snapshot('coordinator', { activeCredits: [credit(-600000)] }))
+    expect(covered.customer?.emailAmounts).toMatchObject({ overdue: '₹0', askForPayment: false })
+    const other = buildAiContext('write an email to Balaji', snapshot('coordinator', { activeCredits: [{ ...credit(-600000), bp_code: 'BP-9999' }] }))
+    expect(other.customer?.emailAmounts).toBeUndefined()
+  })
+})

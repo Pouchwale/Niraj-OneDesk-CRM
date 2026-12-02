@@ -93,6 +93,7 @@ export function useKnowledge(tasks: AssistantTask[]) {
       today,
       companies,
       overduePayments,
+      activeCredits: demoCompanyStore.getActiveCredits(),
       followups,
       commitments,
       coordinators: roster.map((c) => ({

@@ -31,7 +31,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Switch } from '@/components/ui/switch'
 import { RobiOffDaysCard } from './RobiOffDaysCard'
 import { ModuleAccessCard } from './ModuleAccessCard'
-import { PersonRatioCard } from './PersonRatioCard'
+import { ApiKeysCard } from './ApiKeysCard'
 import { WeightageCard } from './WeightageCard'
 import { FestivalAdminCard } from '@/features/festivals/FestivalAdminCard'
 import { QuotationFormulasCard } from './QuotationFormulasCard'
@@ -227,7 +227,9 @@ export function AdminPanelPage() {
           request (28 Nov 2026): the weightage replaces it; weeks before 28 Nov keep the split they were locked with. */}
       <WeightageCard />
 
-      <PersonRatioCard />
+      {/* "Final score ratio per person" (Payments / Operations shares) was removed at the user's request (2 Dec 2026):
+          nobody had one, and the weightage decides the one final score. Locked periods keep what they were locked with. */}
+      <ApiKeysCard />
 
       <RobiOffDaysCard userId={signedIn?.id ?? 'admin-0'} />
 

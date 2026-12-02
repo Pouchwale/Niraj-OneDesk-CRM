@@ -7,6 +7,7 @@ import type { AuthUser } from '../../../shared/auth'
 import { teamDayScores } from '../../../src/features/assistant/scores'
 import { attendanceLookup, kpiWeekOf, type KpiWeek, type ScoreInputs } from '../../../src/lib/score-history'
 import { toLocalISODate } from '../../../src/lib/utils'
+import { accountIdByPortalName, accountMatchName } from '../../../shared/staff-names'
 import type { OtifCustomerCounts, ServicePo } from '../../../shared/service-otif'
 import type { DataStore } from '../data/store'
 import type { SnapshotStore } from '../snapshots/store'
@@ -39,7 +40,12 @@ export function scoreInputs(
 
   // A saved KPI names people as written in the sheet: matched to today's coordinators by name
   // (the team leader's own line in the sheet is not a coordinator's score).
-  const byName = new Map(coordinators.map((c) => [clean(c.name), c.id]))
+  // Scores saved before 30 Nov 2026 hold the old names, later ones the portal's (shared/staff-names.ts).
+  const byName = new Map(coordinators.flatMap((c) => [[clean(c.name), c.id], [clean(accountMatchName(c.id, c.name)), c.id]] as [string, string][]))
+  const idOf = (name: string) => {
+    const portal = accountIdByPortalName(name)
+    return byName.get(clean(name)) ?? (portal && ids.includes(portal) ? portal : null)
+  }
   const kpiWeeks: KpiWeek[] = []
   for (const meta of snapshots.listResults()) {
     const result = snapshots.getResult(meta.id)
@@ -48,7 +54,7 @@ export function scoreInputs(
       book: result.book === 'dispute' ? 'dispute' : 'regular',
       weekStart: kpiWeekOf(result.oldSavedAt, result.newSavedAt),
       generatedAt: result.generatedAt,
-      rows: result.rows.map((r) => ({ coordinatorId: byName.get(clean(r.coordinatorName)) ?? null, kpiScore: r.kpiScore })),
+      rows: result.rows.map((r) => ({ coordinatorId: idOf(r.coordinatorName), kpiScore: r.kpiScore })),
     })
   }
 
@@ -57,7 +63,6 @@ export function scoreInputs(
     robiDays: scores,
     kpiWeeks,
     quotations: snap.quotations ?? [],
-    billingIssues: snap.billingIssues ?? [],
     serviceRecords: snap.serviceRecords ?? [],
     serviceTargets: snap.serviceTargets ?? [],
     ...(() => {

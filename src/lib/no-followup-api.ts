@@ -19,16 +19,9 @@ import { CLEAR_NO_FOLLOWUP, markNoFollowup } from './no-followup'
 import { normalizeBpCode, sameBpCode } from './bp-code'
 import type { DecisionRequest } from './types'
 import { whenSaved } from './shared-data'
-import { applyRfdDecision, isRfdDecision } from './rfd-marks'
+import { applyApproval, applyBankrupt, applyRejection, applySetAside, isRfdDecision, type NoFollowupTarget } from './decision-apply'
 
-export type NoFollowupEntity = 'company' | 'overdue_payment'
-
-/** The customer's identity in both books: the row you acted on, and its BP code. */
-export interface NoFollowupTarget {
-  entityType: NoFollowupEntity
-  entityId: string
-  bpCode: string | null
-}
+export type { NoFollowupEntity, NoFollowupTarget } from './decision-apply'
 
 /**
  * Stops the follow-up and takes the balance out of what is owed.
@@ -42,23 +35,10 @@ export async function setNoFollowup(
   note?: string | null,
   kind?: SetAsideKind | null
 ): Promise<number> {
-  const fields = markNoFollowup(actorId, note, kind)
-
-  const touched = demoCompanyStore.setNoFollowup(target.bpCode, target.entityId, actorId, note, kind ?? null)
-  demoCompanyStore.addAuditEntry({
-    id: `audit-${Date.now()}`,
-    entity_type: target.entityType,
-    entity_id: target.entityId,
-    action: kind === 'dispute' ? 'set_dispute' : kind === 'export' ? 'set_export_client' : 'set_no_followup',
-    actor_id: actorId,
-    before: { no_followup_at: null },
-    after: { ...fields, rows: touched },
-    created_at: fields.no_followup_at ?? new Date().toISOString(),
-  })
+  const touched = applySetAside(target, actorId, note, kind)
   // Resolves once the server has accepted it; a refusal rejects with its reason.
   await whenSaved()
   return touched
-
 }
 
 /**
@@ -144,17 +124,7 @@ export async function declareCustomerBankrupt(
   actorId: string,
   note?: string | null
 ): Promise<number> {
-  const touched = demoCompanyStore.declareCustomerBankrupt(target.entityType, target.entityId, actorId, note)
-  demoCompanyStore.addAuditEntry({
-    id: `audit-${Date.now()}`,
-    entity_type: target.entityType,
-    entity_id: target.entityId,
-    action: 'declare_bankrupt',
-    actor_id: actorId,
-    before: { bankrupt: false },
-    after: { bankrupt_declared_by: actorId, bankrupt_note: note?.trim() || null, rows: touched },
-    created_at: new Date().toISOString(),
-  })
+  const touched = applyBankrupt(target, actorId, note)
   await whenSaved()
   return touched
 }
@@ -216,22 +186,13 @@ export function pendingDecisionFor(target: NoFollowupTarget): DecisionRequest | 
     )
 }
 
-/** Applies the request in the coordinator's name, with their reason, and records who approved it. */
+/** Applies the request in the coordinator's name, with their reason, and records who approved it (decision-apply.ts). */
 export async function approveDecision(request: DecisionRequest, approverId: string): Promise<void> {
-  const target = { entityType: request.entityType, entityId: request.entityId, bpCode: request.bpCode }
-  if (isRfdDecision(request)) {
-    // One RFD line set aside; the customer's payments are untouched.
-    applyRfdDecision(request, approverId)
-  } else if (request.kind === 'bankrupt') {
-    await declareCustomerBankrupt(target, request.requestedBy, request.reason)
-  } else {
-    await setNoFollowup(target, request.requestedBy, request.reason, request.kind === 'dispute' || request.kind === 'export' ? request.kind : null)
-  }
-  demoCompanyStore.reviewDecisionRequest(request.id, 'approved', approverId, new Date().toISOString())
+  applyApproval(request, approverId)
   await whenSaved()
 }
 
 export async function rejectDecision(request: DecisionRequest, approverId: string, note: string | null): Promise<void> {
-  demoCompanyStore.reviewDecisionRequest(request.id, 'rejected', approverId, new Date().toISOString(), note)
+  applyRejection(request, approverId, note)
   await whenSaved()
 }

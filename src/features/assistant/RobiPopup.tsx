@@ -7,12 +7,17 @@
  * brings the payments falling due. "Got it" marks all of it read, and it stays
  * in the bell. Everyone messaged gets it: coordinators, team leaders and the
  * administrator. What goes in it: src/lib/robi-popup.ts.
+ *
+ * Customer updates that are a Delay (RFD date after the Due date) come first,
+ * in their own red box (2 Dec 2026, the user's choice); Early and On time stay
+ * in "Customers to update" below. When they pop up is unchanged: from 3 days
+ * before the Due date, every morning until "Customer told".
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { AnimatePresence, motion } from 'motion/react'
-import { Bell, CalendarClock, Truck } from 'lucide-react'
+import { Bell, CalendarClock, TriangleAlert, Truck } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
 import { useAuth } from '@/features/auth/AuthContext'
@@ -152,20 +157,29 @@ export function RobiPopup() {
 
   const firstName = (user?.full_name ?? '').split(/\s+/)[0]
   const now = new Date()
+  // Jobs going to be late get their own red box at the top (2 Dec 2026, the user: "Delay alag ane upar").
+  const late = content?.updates.filter((u) => u.status === 'Delay') ?? []
+  const others = content?.updates.filter((u) => u.status !== 'Delay') ?? []
   const onlyUpdates = Boolean(content && !content.morning && content.messages.length === 0)
   const title = content?.morning
     ? `${greetingFor(now)}${firstName ? `, ${firstName}` : ''}`
     : onlyUpdates
-      ? content!.updates.length === 1
-        ? 'A customer to update'
-        : 'Customers to update'
+      ? late.length
+        ? late.length === 1
+          ? 'A job is going to be late'
+          : 'Jobs going to be late'
+        : content!.updates.length === 1
+          ? 'A customer to update'
+          : 'Customers to update'
       : content?.messages.length === 1
         ? 'A message for you'
         : 'Messages for you'
   const subtitle = content?.morning
     ? now.toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long' })
     : onlyUpdates
-      ? 'Tell them how their order stands'
+      ? late.length
+        ? 'Email the customer before the ready date'
+        : 'Tell them how their order stands'
       : 'From your team, just now'
 
   return (
@@ -204,6 +218,36 @@ export function RobiPopup() {
             </div>
 
             <div className="mt-5 max-h-[52vh] space-y-3 overflow-y-auto pr-0.5">
+              {late.length > 0 && (
+                <div className="rounded-2xl border border-rose-300 bg-rose-50 p-3.5 dark:border-rose-500/40 dark:bg-rose-500/10" data-testid="robi-popup-late">
+                  <p className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-rose-700 dark:text-rose-300">
+                    <TriangleAlert className="h-3.5 w-3.5" /> Going to be late: email the customer
+                  </p>
+                  <ul className="mt-2 space-y-2">
+                    {late.slice(0, UPDATES_SHOWN).map((u) => (
+                      <li key={updateKey(u)} className="flex gap-2.5 text-sm leading-snug">
+                        <span className="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-rose-500" />
+                        <span className="min-w-0">
+                          <span className="font-medium">{u.job.customerName ?? `PO ${u.job.poNo}`}</span>
+                          <span className="text-muted-foreground">
+                            {' '}
+                            · PO {u.job.poNo} late by {u.days} day{u.days === 1 ? '' : 's'}
+                            {u.job.dueDate ? `: due ${longDate(u.job.dueDate)}` : ''}
+                            {u.job.rfdDate ? `, ready ${longDate(u.job.rfdDate)}` : ''}
+                          </span>
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                  {late.length > UPDATES_SHOWN && (
+                    <p className="mt-2 text-xs text-muted-foreground">+{late.length - UPDATES_SHOWN} more in Service → Customer updates</p>
+                  )}
+                  <Button className="mt-3 h-9 w-full rounded-full bg-rose-600 text-white hover:bg-rose-700" onClick={() => void openUpdates()} data-testid="robi-popup-open-late">
+                    Email them now
+                  </Button>
+                </div>
+              )}
+
               {content.messages.map((m) => {
                 const from = senderOf(m)
                 return (
@@ -239,13 +283,13 @@ export function RobiPopup() {
                 </div>
               )}
 
-              {content.updates.length > 0 && (
+              {others.length > 0 && (
                 <div className="rounded-2xl border border-border/70 p-3.5" data-testid="robi-popup-updates">
                   <p className="flex items-center gap-1.5 text-xs font-medium uppercase tracking-wide text-muted-foreground">
                     <Truck className="h-3.5 w-3.5" /> Customers to update
                   </p>
                   <ul className="mt-2 space-y-2">
-                    {content.updates.slice(0, UPDATES_SHOWN).map((u) => (
+                    {others.slice(0, UPDATES_SHOWN).map((u) => (
                       <li key={updateKey(u)} className="flex gap-2.5 text-sm leading-snug">
                         <span
                           className={cn(
@@ -264,8 +308,8 @@ export function RobiPopup() {
                       </li>
                     ))}
                   </ul>
-                  {content.updates.length > UPDATES_SHOWN && (
-                    <p className="mt-2 text-xs text-muted-foreground">+{content.updates.length - UPDATES_SHOWN} more in Service → Customer updates</p>
+                  {others.length > UPDATES_SHOWN && (
+                    <p className="mt-2 text-xs text-muted-foreground">+{others.length - UPDATES_SHOWN} more in Service → Customer updates</p>
                   )}
                   <Button variant="outline" className="mt-3 h-9 w-full rounded-full" onClick={() => void openUpdates()} data-testid="robi-popup-open-updates">
                     Email them now

@@ -18,6 +18,7 @@ import {
 } from '@/components/ui/dialog'
 import { getCoordinatorDisplayName, useAuth } from '@/features/auth/AuthContext'
 import { cn, formatCurrency } from '@/lib/utils'
+import { portalCoordinatorName } from '../../../shared/staff-names'
 import { scoreTone } from '@/features/assistant/scores'
 import {
   deleteSavedDay,
@@ -92,7 +93,7 @@ function DayTable({ table, withTargets = true }: { table: SnapshotTableRow[]; wi
         <tbody className="divide-y divide-border/50">
           {table.map((row) => (
             <tr key={row.coordinatorId}>
-              <td className="px-3 py-2 font-medium">{row.coordinatorName}</td>
+              <td className="px-3 py-2 font-medium">{portalCoordinatorName(row.coordinatorName)}</td>
               {cells(row).map((v, i) => (
                 <td key={i} className="px-3 py-2 text-right tabular-nums">{rupees(v)}</td>
               ))}
@@ -125,7 +126,7 @@ function ResultTable({ result }: { result: ScoreResult }) {
         <tbody className="divide-y divide-border/50">
           {result.rows.map((r) => (
             <tr key={r.coordinatorName}>
-              <td className="px-3 py-2 font-medium">{r.coordinatorName}</td>
+              <td className="px-3 py-2 font-medium">{portalCoordinatorName(r.coordinatorName)}</td>
               <td className="px-3 py-2 text-right tabular-nums">{rupees(r.target30to120)}</td>
               <td className="px-3 py-2 text-right tabular-nums">{rupees(r.achieve30to120)}</td>
               <td className="px-3 py-2 text-right tabular-nums">{rupees(r.target120Plus)}</td>
@@ -475,7 +476,7 @@ export function WeeklyKpiPage() {
                 {days.map((d) => (
                   <tr key={d.id}>
                     <td className="px-3 py-2 font-medium">{when(d.savedAt)}</td>
-                    <td className="px-3 py-2">{d.savedByName}</td>
+                    <td className="px-3 py-2">{portalCoordinatorName(d.savedByName)}</td>
                     <td className="px-3 py-2 text-muted-foreground">{when(d.fileModifiedAt)}</td>
                     {/* Each tab its own customers: the dispute tab counts only the accounts in dispute. */}
                     <td className="px-3 py-2 text-right tabular-nums">{book === 'dispute' ? (d.disputeCoordinatorCount ?? '—') : d.coordinatorCount}</td>
@@ -601,7 +602,7 @@ export function WeeklyKpiPage() {
                 <span>
                   <span className="font-medium">{when(r.oldSavedAt)}</span> →{' '}
                   <span className="font-medium">{when(r.newSavedAt)}</span>
-                  <span className="text-muted-foreground"> · by {r.generatedByName}, {when(r.generatedAt)}</span>
+                  <span className="text-muted-foreground"> · by {portalCoordinatorName(r.generatedByName)}, {when(r.generatedAt)}</span>
                 </span>
                 <Button size="sm" variant="outline" onClick={() => viewResult(r.id)}>
                   View

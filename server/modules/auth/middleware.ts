@@ -28,8 +28,8 @@ export function sessionUser(req: Request, accounts: AccountStore, sessions: Sess
   const payload = sessions.verify(token)
   if (!payload) return null
   const user = accounts.find(payload.sub)
-  // A disabled account's open session ends with its next request.
-  return user && !user.disabled ? user : null
+  // A disabled account's open session ends with its next request; so does one suspended in the portal.
+  return user && !user.disabled && !accounts.blocked?.(user.id) ? user : null
 }
 
 export function requireSession(accounts: AccountStore, sessions: SessionSigner) {

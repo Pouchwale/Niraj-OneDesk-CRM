@@ -143,7 +143,6 @@ describe('the final score', () => {
     robiDays: new Map(),
     kpiWeeks: [],
     quotations: [],
-    billingIssues: [],
     serviceRecords: [mail('2', '2026-11-12')],
     serviceTargets: [],
     serviceOtif: { '2026-10': { c1: 1 }, '2026-11': { c1: 99 } },

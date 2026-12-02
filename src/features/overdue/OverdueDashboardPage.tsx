@@ -33,6 +33,8 @@ import { overdueSummary, summarySheetRows, OVERDUE_SUMMARY_COLUMNS } from '@/lib
 import { OwnerFilter, OwnerName } from '@/components/shared/OwnerFilter';
 import { SetAsideMatches } from '@/components/shared/SetAsideMatches';
 import { OWNER_ALL, OWNER_NOT_IN_CRM, matchesOwner, ownerOptions } from '@/lib/owner';
+import { SalesPersonFilter } from '@/components/shared/SalesPersonFilter';
+import { SALES_PARAM, matchesSalesPerson, salesPersonOf, salesPersonOptions, withSalesPersons } from '@/lib/sales-person';
 
 import { OverdueDetailPanel } from './components/OverdueDetailPanel';
 import { AgeingBookPanel, BUCKET_SWATCH } from './components/AgeingBookPanel';
@@ -200,7 +202,12 @@ export function OverdueDashboardPage() {
     setSearchParams(params, { replace: true });
   };
 
-  /** Every filter but the coordinator's: what the coordinator options count. */
+  /** The sales persons ticked, in the URL as well. */
+  const salesKey = JSON.stringify(searchParams.getAll(SALES_PARAM));
+  const salesFilter = useMemo<string[]>(() => JSON.parse(salesKey), [salesKey]);
+  const setSalesFilter = (next: string[]) => setSearchParams(withSalesPersons(searchParams, next), { replace: true });
+
+  /** Every filter but the coordinator's and the sales persons', whose options each count the other's. */
   const beforeOwnerFilter = useMemo(() => {
     const query = searchQuery.trim().toLowerCase();
     return payments.filter((p) => {
@@ -229,13 +236,31 @@ export function OverdueDashboardPage() {
 
   const ownerChoices = useMemo(
     // Settled rows owe nothing, so they add no money to an owner's figure.
-    () => ownerOptions(beforeOwnerFilter, rowOwner, (p) => (p.status === 'settled' ? 0 : p.balance_due || 0)),
-    [beforeOwnerFilter]
+    () =>
+      ownerOptions(
+        beforeOwnerFilter.filter((p) => matchesSalesPerson(salesPersonOf(p.sales_person_name), salesFilter)),
+        rowOwner,
+        (p) => (p.status === 'settled' ? 0 : p.balance_due || 0)
+      ),
+    [beforeOwnerFilter, salesFilter]
+  );
+  const salesChoices = useMemo(
+    () =>
+      salesPersonOptions(
+        beforeOwnerFilter.filter((p) => matchesOwner(rowOwner(p), ownerFilter)),
+        (p) => salesPersonOf(p.sales_person_name),
+        (p) => (p.status === 'settled' ? 0 : p.balance_due || 0)
+      ),
+    [beforeOwnerFilter, ownerFilter]
   );
 
   const filtered = useMemo(
-    () => beforeOwnerFilter.filter((p) => matchesOwner(rowOwner(p), ownerFilter)),
-    [beforeOwnerFilter, ownerFilter]
+    () =>
+      beforeOwnerFilter.filter(
+        (p) =>
+          matchesOwner(rowOwner(p), ownerFilter) && matchesSalesPerson(salesPersonOf(p.sales_person_name), salesFilter)
+      ),
+    [beforeOwnerFilter, ownerFilter, salesFilter]
   );
 
   /** Ordering by a money column: largest first, then smallest, then back to the default. */
@@ -300,7 +325,7 @@ export function OverdueDashboardPage() {
 
   // Drawn a batch at a time; every figure still counts displayRows in full.
   const progressive = useProgressiveRows(displayRows, {
-    resetKey: [view, searchQuery, statusFilter, ownerFilter, JSON.stringify(ageingFilter), JSON.stringify(moneySort)].join('|'),
+    resetKey: [view, searchQuery, statusFilter, ownerFilter, salesKey, JSON.stringify(ageingFilter), JSON.stringify(moneySort)].join('|'),
   });
 
   const sortHeader = (key: MoneyColumn, label: string) => {
@@ -361,7 +386,7 @@ export function OverdueDashboardPage() {
   // Whenever anything narrows the list, the cards describe the list, with the
   // same rules the unfiltered figures use (critical = money past 90 days).
   const isNarrowed =
-    view === 'attention' || !!searchQuery.trim() || statusFilter !== 'all' || !!ageingFilter || ownerFilter !== OWNER_ALL;
+    view === 'attention' || !!searchQuery.trim() || statusFilter !== 'all' || !!ageingFilter || ownerFilter !== OWNER_ALL || salesFilter.length > 0;
   const shown = useMemo(
     () => (isNarrowed ? overdueRowStats(displayRows) : stats),
     [isNarrowed, displayRows, stats]
@@ -499,6 +524,8 @@ export function OverdueDashboardPage() {
             if (group === 'regular') params.delete('tab');
             else params.set('tab', group);
             if (group === 'regular') params.set('owner', ownerId ?? OWNER_NOT_IN_CRM);
+            // The summary counts every sales person, so its list does too.
+            params.delete(SALES_PARAM);
             setSearchParams(params, { replace: true });
           }}
         />
@@ -586,7 +613,7 @@ export function OverdueDashboardPage() {
               onChange={(e) => setSearchQuery(e.target.value)}
             />
           </div>
-          <div className="flex w-full flex-col gap-3 sm:w-auto sm:flex-row">
+          <div className="flex w-full flex-col gap-3 sm:w-auto sm:flex-row sm:flex-wrap sm:justify-end">
             <Select value={statusFilter} onValueChange={setStatusFilter}>
               <SelectTrigger className="w-full sm:w-[170px]">
                 <SelectValue placeholder="Filter by status" />
@@ -605,6 +632,7 @@ export function OverdueDashboardPage() {
               presets={AGEING_FILTER_PRESETS}
               overdueOnly
             />
+            <SalesPersonFilter value={salesFilter} onChange={setSalesFilter} options={salesChoices} rowNoun="account" />
             <Button
               variant="outline"
               onClick={downloadList}

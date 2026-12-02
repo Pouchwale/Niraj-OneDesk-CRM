@@ -184,8 +184,3 @@ export function pickedInvoices(
   if (!kept.length) return null
   return kept.length === customer.invoices.length ? customer : accountOf(customer.key, kept, today)
 }
-
-/** What a reminder to the whole customer asks for: the overdue money, or all of it when nothing is overdue yet. */
-export function customerReminderAmount(customer: CustomerAccount): number {
-  return customer.overdue > 0 ? customer.overdue : customer.outstanding
-}
